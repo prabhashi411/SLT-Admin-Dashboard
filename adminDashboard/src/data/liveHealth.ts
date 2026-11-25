@@ -5,8 +5,13 @@
 export interface LiveHealthSummary {
   online: boolean;
   checkedAt: number | null;
+  tenantId: number;
+  tenantName: string;
+  tenantSlug: string;
+  isPrimaryTenant: boolean;
   activeBrainName: string;
   isExternalActive: boolean;
+  fallbackMode: string;
   voiceTier: string;
   cloudModel: string;
   avatarRenderer: string;
@@ -38,16 +43,30 @@ export interface LiveHealthSummary {
   };
 }
 
-export const BUILT_IN_BRAIN = 'Built-in SLT Assistant';
-
-export const ENGINEER_CONSOLE_URL = 'http://127.0.0.1:8000/admin/';
+export const DEFAULT_FALLBACK_LABEL = 'Company Fallback';
 export const LIVE_ASSISTANT_URL = 'http://127.0.0.1:8000/';
+
+export function getCompanyVoiceAppUrl(slug?: string | null, tenantId?: number | null): string {
+  const cleanSlug = (slug || '').trim().toLowerCase();
+  if (cleanSlug && cleanSlug !== 'slt-mobitel') {
+    return `${LIVE_ASSISTANT_URL}?tenant=${encodeURIComponent(cleanSlug)}`;
+  }
+  if (tenantId && Number(tenantId) > 1) {
+    return `${LIVE_ASSISTANT_URL}?tenant_id=${encodeURIComponent(String(tenantId))}`;
+  }
+  return LIVE_ASSISTANT_URL;
+}
 
 export const initialHealth: LiveHealthSummary = {
   online: false,
   checkedAt: null,
-  activeBrainName: BUILT_IN_BRAIN,
+  tenantId: 1,
+  tenantName: '',
+  tenantSlug: '',
+  isPrimaryTenant: true,
+  activeBrainName: 'Connecting...',
   isExternalActive: false,
+  fallbackMode: 'custom_message',
   voiceTier: 'local',
   cloudModel: '',
   avatarRenderer: 'talkinghead',
@@ -60,6 +79,8 @@ export const initialHealth: LiveHealthSummary = {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function toLiveHealth(health: any, tier: any): LiveHealthSummary {
   const external = health?.external_agent;
+  const tenant = health?.tenant;
+  const workspace = health?.workspace;
   const answers = health?.answers ?? {};
   const gateway = answers.gateway ?? {};
   const toolAgent = answers.tool_agent ?? {};
@@ -72,11 +93,24 @@ export function toLiveHealth(health: any, tier: any): LiveHealthSummary {
     ? Object.values(langs).map(String)
     : [];
 
+  const isPrimary = tenant ? Boolean(tenant.is_primary) : true;
+  const fallbackMode = String(workspace?.fallback_mode || (isPrimary ? 'builtin_slt' : 'custom_message'));
+  const defaultBrainLabel = isPrimary
+    ? String(workspace?.assistant_name || 'Built-in Assistant')
+    : fallbackMode === 'company_llm'
+    ? `${workspace?.brand_name || tenant?.name || 'Company'} Knowledge AI`
+    : 'Standby (Custom Fallback)';
+
   return {
     online: true,
     checkedAt: Date.now(),
-    activeBrainName: external?.name ? String(external.name) : BUILT_IN_BRAIN,
+    tenantId: Number(tenant?.id || 1),
+    tenantName: String(tenant?.name || ''),
+    tenantSlug: String(tenant?.slug || ''),
+    isPrimaryTenant: isPrimary,
+    activeBrainName: external?.name ? String(external.name) : defaultBrainLabel,
     isExternalActive: Boolean(external?.name),
+    fallbackMode,
     voiceTier: tier?.tier ? String(tier.tier) : 'local',
     cloudModel: health?.cloud_llm_model ? String(health.cloud_llm_model) : '',
     avatarRenderer: health?.avatar_renderer ? String(health.avatar_renderer) : 'talkinghead',

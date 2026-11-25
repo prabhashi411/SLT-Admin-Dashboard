@@ -5,19 +5,16 @@ import {
   Play,
   CheckCircle2,
   AlertCircle,
-  Lock,
   Sparkles,
   Eye,
   EyeOff,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import type { Agent, CreateAgentRequest, TestResult } from '../types/api';
 
 interface RegisterAgentProps {
   editingAgent?: Agent | null;
   onBack: () => void;
-  onOpenLogin?: () => void;
   onSuccess: (name: string, isEdit: boolean) => void;
 }
 
@@ -35,7 +32,7 @@ const PRESETS: PresetTemplate[] = [
   {
     id: 'standard',
     title: 'Standard Webhook',
-    desc: 'Best for custom Python/Node bots expecting {message, language, session_id}.',
+    desc: 'For custom company chatbots that accept a message and return a reply.',
     method: 'POST',
     bodyTemplate: JSON.stringify(
       {
@@ -50,8 +47,8 @@ const PRESETS: PresetTemplate[] = [
   },
   {
     id: 'openai',
-    title: 'OpenAI / Compatible API',
-    desc: 'Works with OpenAI, Groq, vLLM, LM Studio, or Ollama /v1/chat/completions.',
+    title: 'OpenAI / AI API',
+    desc: 'For OpenAI, Groq, vLLM, or Ollama chat completion endpoints.',
     method: 'POST',
     bodyTemplate: JSON.stringify(
       {
@@ -65,8 +62,8 @@ const PRESETS: PresetTemplate[] = [
   },
   {
     id: 'rasa',
-    title: 'Rasa Webhook',
-    desc: 'Standard REST channel format for Rasa Open Source chatbots.',
+    title: 'Rasa Chatbot',
+    desc: 'Pre-configured for Rasa Open Source REST webhook channels.',
     method: 'POST',
     bodyTemplate: JSON.stringify(
       {
@@ -80,8 +77,8 @@ const PRESETS: PresetTemplate[] = [
   },
   {
     id: 'echo',
-    title: 'Quick Echo Test',
-    desc: 'Uses httpbin.org to test the voice pipeline right now without a server.',
+    title: 'Quick Demo Bot',
+    desc: 'Try the voice pipeline immediately using a built-in echo endpoint.',
     url: 'https://httpbin.org/post',
     method: 'POST',
     bodyTemplate: JSON.stringify(
@@ -99,16 +96,14 @@ const PLACEHOLDERS = [
   { token: '{text}', hint: "Customer's question" },
   { token: '{language}', hint: 'en / si / ta' },
   { token: '{session_id}', hint: 'Call or chat ID' },
-  { token: '{history}', hint: 'Recent conversation array' },
+  { token: '{history}', hint: 'Recent turns' },
 ];
 
 export default function RegisterAgent({
   editingAgent = null,
   onBack,
-  onOpenLogin,
   onSuccess,
 }: RegisterAgentProps) {
-  const { isAuthenticated } = useAuth();
   const isEditMode = Boolean(editingAgent);
 
   const [selectedPreset, setSelectedPreset] = useState<string>(isEditMode ? '' : 'standard');
@@ -125,7 +120,7 @@ export default function RegisterAgent({
   const [streaming, setStreaming] = useState(false);
   const [activateOnSave, setActivateOnSave] = useState(true);
 
-  const [testMessage, setTestMessage] = useState('Hello! What fiber packages do you offer?');
+  const [testMessage, setTestMessage] = useState('Hello! How can you help me today?');
   const [testLanguage, setTestLanguage] = useState<'en' | 'si' | 'ta'>('en');
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
@@ -175,7 +170,7 @@ export default function RegisterAgent({
       setUrl(preset.url);
     } else if (preset.id === 'echo') {
       setUrl(preset.url || '');
-      if (!name.trim()) setName('Echo Test Bot');
+      if (!name.trim()) setName('Demo Echo Bot');
     }
   };
 
@@ -185,7 +180,7 @@ export default function RegisterAgent({
 
   const validateUrl = (value: string): string | null => {
     const trimmed = value.trim();
-    if (!trimmed) return 'Please enter the chatbot endpoint URL.';
+    if (!trimmed) return 'Please enter the chatbot web address (URL).';
     if (!/^https?:\/\/.+/i.test(trimmed)) {
       return 'URL must start with http:// or https://';
     }
@@ -239,7 +234,7 @@ export default function RegisterAgent({
         ok: false,
         reply: null,
         latency_ms: null,
-        error: 'Could not reach the backend test endpoint.',
+        error: 'Could not reach the chatbot server.',
         raw_preview: null,
         suggested_path: null,
       });
@@ -251,7 +246,7 @@ export default function RegisterAgent({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Please give this chatbot a name.');
+      setError('Please enter a name for this chatbot.');
       return;
     }
     const urlErr = validateUrl(url);
@@ -283,42 +278,15 @@ export default function RegisterAgent({
 
       onSuccess(saved.name, isEditMode);
     } catch {
-      setError('Failed to save chatbot settings. Please verify the URL and try again.');
+      setError('Could not save chatbot settings. Please check the URL and try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (!isAuthenticated) {
-    return (
-      <div className="cc-page">
-        <button type="button" className="cc-btn cc-btn-secondary cc-btn-sm" onClick={onBack} style={{ width: 'fit-content' }}>
-          <ArrowLeft size={14} />
-          <span>Back to External Chatbots</span>
-        </button>
-
-        <div className="cc-auth-prompt">
-          <div className="cc-empty-icon">
-            <Lock size={22} />
-          </div>
-          <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>Administrator Sign-In Required</h2>
-          <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-secondary)', maxWidth: 440 }}>
-            Please sign in before connecting or editing an external chatbot.
-          </p>
-          {onOpenLogin && (
-            <button type="button" className="cc-btn cc-btn-primary" onClick={onOpenLogin}>
-              <Lock size={15} />
-              <span>Sign In as Administrator</span>
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="cc-page">
-      {/* Breadcrumb & Header */}
+      {/* Header */}
       <div className="cc-page-header">
         <div>
           <button
@@ -328,21 +296,21 @@ export default function RegisterAgent({
             style={{ marginBottom: 8 }}
           >
             <ArrowLeft size={15} />
-            <span>Back to External Chatbots</span>
+            <span>Back to Chatbots</span>
           </button>
           <h1 className="cc-page-title">
-            {isEditMode ? `Edit Chatbot: ${editingAgent?.name}` : 'Connect External Chatbot'}
+            {isEditMode ? `Edit Chatbot: ${editingAgent?.name}` : 'Connect a Chatbot'}
           </h1>
           <p className="cc-page-sub">
             {isEditMode
-              ? 'Update this chatbot’s endpoint, message template, or authentication settings and test it before saving.'
-              : 'Pick a preset template below, paste your webhook URL, test a sample reply, and save.'}
+              ? 'Update your chatbot connection, test a sample reply, and save.'
+              : 'Choose a template, enter your chatbot address, test it live, and save.'}
           </p>
         </div>
       </div>
 
       {error && (
-        <div className="cc-alert cc-alert-error">
+        <div className="cc-alert cc-alert-error" role="alert">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <AlertCircle size={16} />
             {error}
@@ -353,17 +321,15 @@ export default function RegisterAgent({
         </div>
       )}
 
-      {/* 1-Click Preset Templates (shown prominently for new connections, also usable in edit) */}
+      {/* Step 1: Quick-Fill Templates */}
       <section className="cc-card">
         <div className="cc-card-header">
           <div>
             <h2 className="cc-card-title">
               <Sparkles size={16} style={{ color: 'var(--color-accent-primary)' }} />
-              Quick-Fill Templates
+              1. Choose a Template
             </h2>
-            <p className="cc-card-sub">
-              Click any format to automatically fill the JSON request body and reply path
-            </p>
+            <p className="cc-card-sub">Automatically configures the message format for common chatbot platforms</p>
           </div>
         </div>
         <div className="cc-card-body">
@@ -384,18 +350,18 @@ export default function RegisterAgent({
       </section>
 
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        {/* Step 1: Name & Endpoint */}
+        {/* Step 2: Basic Connection Details */}
         <section className="cc-card">
           <div className="cc-card-header">
             <div>
-              <h2 className="cc-card-title">1. Chatbot Name & Endpoint URL</h2>
-              <p className="cc-card-sub">Where customer questions should be sent</p>
+              <h2 className="cc-card-title">2. Connection Details</h2>
+              <p className="cc-card-sub">Give this chatbot a clear name and paste its web address</p>
             </div>
           </div>
 
           <div className="cc-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div className="form-row" style={{ flexWrap: 'wrap' }}>
-              <div className="form-group" style={{ flex: '1 1 240px' }}>
+            <div className="cc-form-grid">
+              <div className="form-group">
                 <label htmlFor="agent-name" className="form-label">
                   Chatbot Name <span className="required">*</span>
                 </label>
@@ -405,121 +371,60 @@ export default function RegisterAgent({
                   className="form-input"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g., Billing Support Bot"
+                  placeholder="e.g., Billing Support Assistant"
                   required
                 />
               </div>
 
-              <div className="form-group" style={{ flex: '0 0 140px' }}>
-                <label htmlFor="agent-method" className="form-label">
-                  HTTP Method
+              <div className="form-group">
+                <label htmlFor="agent-url" className="form-label">
+                  Chatbot Webhook URL <span className="required">*</span>
                 </label>
-                <select
-                  id="agent-method"
-                  className="form-select"
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value as 'POST' | 'GET')}
-                >
-                  <option value="POST">POST (JSON)</option>
-                  <option value="GET">GET</option>
-                </select>
+                <input
+                  id="agent-url"
+                  type="url"
+                  className="form-input font-mono"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://api.yourcompany.com/chat"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                />
               </div>
             </div>
 
-            <div className="form-group">
-              <label htmlFor="agent-url" className="form-label">
-                Full Webhook URL <span className="required">*</span>
-              </label>
-              <input
-                id="agent-url"
-                type="url"
-                className="form-input font-mono"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://api.example.com/v1/chat"
-                required
-              />
-              <span style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)' }}>
-                Include http:// or https:// (for local testing, e.g. http://localhost:8005/chat)
-              </span>
-            </div>
-
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.86rem', fontWeight: 600 }}>
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 10,
+                cursor: 'pointer',
+                fontSize: '0.86rem',
+                fontWeight: 600,
+              }}
+            >
               <input
                 type="checkbox"
                 checked={activateOnSave}
                 onChange={(e) => setActivateOnSave(e.target.checked)}
                 style={{ width: 16, height: 16 }}
               />
-              <span>Make this the active answering brain as soon as I save</span>
+              <span>Set as my company’s default answering chatbot immediately</span>
             </label>
-          </div>
-        </section>
 
-        {/* Step 2: Message Format & Optional Advanced Settings */}
-        <section className="cc-card">
-          <div className="cc-card-header">
-            <div>
-              <h2 className="cc-card-title">2. Message Format</h2>
-              <p className="cc-card-sub">What JSON we send to your bot and which field holds its reply</p>
-            </div>
-          </div>
-
-          <div className="cc-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {method === 'POST' && (
-              <div className="form-group">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <label htmlFor="agent-body" className="form-label" style={{ margin: 0 }}>
-                    Request JSON Body Template
-                  </label>
-                  <div className="cc-chip-row">
-                    {PLACEHOLDERS.map((p) => (
-                      <button
-                        key={p.token}
-                        type="button"
-                        className="cc-chip"
-                        onClick={() => insertPlaceholder(p.token)}
-                        title={`Insert ${p.token}: ${p.hint}`}
-                      >
-                        + {p.token}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <textarea
-                  id="agent-body"
-                  className="form-textarea font-mono"
-                  rows={5}
-                  value={bodyTemplate}
-                  onChange={(e) => setBodyTemplate(e.target.value)}
-                />
-                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)' }}>
-                  {'Placeholders: {text} = customer message, {language} = en/si/ta, {session_id} = conversation ID, {history} = recent turns.'}
-                </span>
-              </div>
-            )}
-
-            <div className="form-group">
-              <label htmlFor="agent-response-path" className="form-label">
-                Reply JSON Path (Optional — leave blank for auto-detection)
-              </label>
-              <input
-                id="agent-response-path"
-                type="text"
-                className="form-input font-mono"
-                value={responsePath}
-                onChange={(e) => setResponsePath(e.target.value)}
-                placeholder="e.g., reply, data.answer, choices.0.message.content"
-              />
-            </div>
-
-            <details className="cc-advanced-details" open={Boolean(editingAgent?.has_auth_header || editingAgent?.streaming)}>
-              <summary>Advanced Settings (API Key Header, Timeout, SSE Streaming)</summary>
+            {/* Collapsible Advanced Technical Settings */}
+            <details
+              className="cc-advanced-details"
+              open={Boolean(isEditMode || editingAgent?.has_auth_header || editingAgent?.streaming)}
+            >
+              <summary>Advanced Settings (API Key, Message Format &amp; Streaming)</summary>
               <div className="cc-advanced-body">
-                <div className="form-row" style={{ flexWrap: 'wrap' }}>
-                  <div className="form-group" style={{ flex: '1 1 200px' }}>
+                <div className="cc-form-grid">
+                  <div className="form-group">
                     <label htmlFor="agent-auth-name" className="form-label">
-                      Auth Header Name
+                      API Key Header Name
                     </label>
                     <input
                       id="agent-auth-name"
@@ -531,12 +436,12 @@ export default function RegisterAgent({
                     />
                   </div>
 
-                  <div className="form-group" style={{ flex: '2 1 260px' }}>
+                  <div className="form-group">
                     <label htmlFor="agent-auth-value" className="form-label">
-                      Auth Header Value / Secret
+                      API Key / Secret Token{' '}
                       {isEditMode && editingAgent?.has_auth_header && (
                         <span style={{ fontWeight: 400, color: 'var(--color-accent-green)' }}>
-                          (Stored securely — leave blank to keep)
+                          (Saved — leave blank to keep)
                         </span>
                       )}
                     </label>
@@ -554,6 +459,7 @@ export default function RegisterAgent({
                         type="button"
                         className="token-toggle"
                         onClick={() => setShowSecret((s) => !s)}
+                        aria-pressed={showSecret}
                         aria-label={showSecret ? 'Hide secret' : 'Show secret'}
                       >
                         {showSecret ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -569,12 +475,81 @@ export default function RegisterAgent({
                       checked={clearAuthHeader}
                       onChange={(e) => setClearAuthHeader(e.target.checked)}
                     />
-                    <span>Remove stored auth header</span>
+                    <span>Remove saved API key</span>
                   </label>
                 )}
 
-                <div className="form-row" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
-                  <div className="form-group" style={{ flex: '1 1 220px' }}>
+                <div className="cc-form-grid">
+                  <div className="form-group">
+                    <label htmlFor="agent-method" className="form-label">
+                      Request Method
+                    </label>
+                    <select
+                      id="agent-method"
+                      className="form-select"
+                      value={method}
+                      onChange={(e) => setMethod(e.target.value as 'POST' | 'GET')}
+                    >
+                      <option value="POST">POST (Standard JSON)</option>
+                      <option value="GET">GET</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="agent-response-path" className="form-label">
+                      Reply Field Path (Optional)
+                    </label>
+                    <input
+                      id="agent-response-path"
+                      type="text"
+                      className="form-input font-mono"
+                      value={responsePath}
+                      onChange={(e) => setResponsePath(e.target.value)}
+                      placeholder="Leave blank to auto-detect (e.g., reply)"
+                    />
+                  </div>
+                </div>
+
+                {method === 'POST' && (
+                  <div className="form-group">
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: 8,
+                      }}
+                    >
+                      <label htmlFor="agent-body" className="form-label" style={{ margin: 0 }}>
+                        Request Payload Template
+                      </label>
+                      <div className="cc-chip-row">
+                        {PLACEHOLDERS.map((p) => (
+                          <button
+                            key={p.token}
+                            type="button"
+                            className="cc-chip"
+                            onClick={() => insertPlaceholder(p.token)}
+                            title={`Insert ${p.token}: ${p.hint}`}
+                          >
+                            + {p.token}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <textarea
+                      id="agent-body"
+                      className="form-textarea font-mono"
+                      rows={4}
+                      value={bodyTemplate}
+                      onChange={(e) => setBodyTemplate(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="cc-form-grid" style={{ alignItems: 'center' }}>
+                  <div className="form-group">
                     <label htmlFor="agent-timeout" className="form-label">
                       Response Timeout: {timeoutSeconds} seconds
                     </label>
@@ -595,7 +570,7 @@ export default function RegisterAgent({
                       checked={streaming}
                       onChange={(e) => setStreaming(e.target.checked)}
                     />
-                    <span>Use Server-Sent Events (SSE Streaming)</span>
+                    <span>Enable live streaming responses</span>
                   </label>
                 </div>
               </div>
@@ -603,12 +578,12 @@ export default function RegisterAgent({
           </div>
         </section>
 
-        {/* Step 3: Live Test Sandbox */}
+        {/* Step 3: Live Test */}
         <section className="cc-card">
           <div className="cc-card-header">
             <div>
-              <h2 className="cc-card-title">3. Test Connection Before Saving</h2>
-              <p className="cc-card-sub">Verify your chatbot replies cleanly and check its response time</p>
+              <h2 className="cc-card-title">3. Test Connection</h2>
+              <p className="cc-card-sub">Send a sample question to confirm your chatbot replies properly</p>
             </div>
           </div>
 
@@ -641,7 +616,7 @@ export default function RegisterAgent({
                 disabled={testing}
               >
                 <Play size={14} />
-                <span>{testing ? 'Testing...' : 'Send Test Message'}</span>
+                <span>{testing ? 'Testing...' : 'Send Test'}</span>
               </button>
             </div>
 
@@ -654,49 +629,30 @@ export default function RegisterAgent({
                   {testResult.ok ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
                   <span>
                     {testResult.ok
-                      ? `Success! Replied in ${testResult.latency_ms ?? 0} ms`
+                      ? `Connected! Replied in ${testResult.latency_ms ?? 0} ms`
                       : testResult.error || 'Connection test failed'}
                   </span>
                 </div>
 
                 {testResult.reply && (
                   <div style={{ fontSize: '0.88rem' }}>
-                    <strong>Extracted Reply:</strong> "{testResult.reply}"
+                    <strong>Bot replied:</strong> “{testResult.reply}”
                   </div>
                 )}
 
                 {testResult.suggested_path && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: '0.82rem' }}>
-                      Found reply at JSON path: <code>{testResult.suggested_path}</code>
+                      Detected reply field: <code>{testResult.suggested_path}</code>
                     </span>
                     <button
                       type="button"
                       className="cc-btn cc-btn-primary cc-btn-sm"
                       onClick={() => setResponsePath(testResult.suggested_path || '')}
                     >
-                      Apply Path
+                      Apply Automatically
                     </button>
                   </div>
-                )}
-
-                {testResult.raw_preview && (
-                  <details style={{ width: '100%' }}>
-                    <summary style={{ fontSize: '0.78rem', cursor: 'pointer' }}>View Raw Response Preview</summary>
-                    <pre
-                      style={{
-                        marginTop: 8,
-                        padding: 10,
-                        borderRadius: 8,
-                        background: 'rgba(15, 23, 42, 0.08)',
-                        fontSize: '0.75rem',
-                        overflowX: 'auto',
-                        whiteSpace: 'pre-wrap',
-                      }}
-                    >
-                      {testResult.raw_preview}
-                    </pre>
-                  </details>
                 )}
               </div>
             )}

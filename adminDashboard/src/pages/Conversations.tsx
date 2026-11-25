@@ -10,17 +10,14 @@ import {
   CheckCircle2,
   XCircle,
   ChevronRight,
-  Lock,
   Search,
   FileText,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { useAuth } from '../context/AuthContext';
 import type { ConversationSessionItem, ConversationDetail } from '../types/api';
 
 interface ConversationsProps {
-  searchQuery?: string;
-  onOpenLogin: () => void;
+  companyName?: string;
 }
 
 function formatDateTime(iso: string | null) {
@@ -39,7 +36,7 @@ function formatDateTime(iso: string | null) {
 
 function formatDuration(start: string | null, end: string | null): string {
   if (!start) return '—';
-  if (!end) return 'Active / Open';
+  if (!end) return 'In progress';
   const diffSec = Math.max(0, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 1000));
   if (diffSec < 60) return `${diffSec}s`;
   const mins = Math.floor(diffSec / 60);
@@ -53,8 +50,7 @@ function formatLanguage(lang: string): string {
   return 'English';
 }
 
-export default function Conversations({ searchQuery = '', onOpenLogin }: ConversationsProps) {
-  const { isAuthenticated } = useAuth();
+export default function Conversations({ companyName = 'Company' }: ConversationsProps) {
   const [conversations, setConversations] = useState<ConversationSessionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,17 +66,13 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const loadConversations = async () => {
-    if (!isAuthenticated) {
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
       const list = await api.getConversations(60);
       setConversations(list);
     } catch {
-      setError('Could not load conversation logs. Please verify your session.');
+      setError('Could not load conversation history. Please try refreshing.');
     } finally {
       setLoading(false);
     }
@@ -88,9 +80,8 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
 
   useEffect(() => {
     loadConversations();
-  }, [isAuthenticated]);
+  }, []);
 
-  // Sync native <dialog> with selectedId
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -106,7 +97,10 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    const handleClose = () => setSelectedId(null);
+    const handleClose = () => {
+      dialog.returnValue = '';
+      setSelectedId(null);
+    };
     dialog.addEventListener('close', handleClose);
 
     if (!('closedBy' in HTMLDialogElement.prototype)) {
@@ -147,57 +141,27 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
     }
   };
 
-  const effectiveSearch = (localSearch || searchQuery).trim().toLowerCase();
-
   const filtered = useMemo(() => {
+    const q = localSearch.trim().toLowerCase();
     return conversations.filter((c) => {
       if (channelFilter !== 'all' && c.channel !== channelFilter) return false;
       if (langFilter !== 'all' && c.language !== langFilter) return false;
-      if (!effectiveSearch) return true;
+      if (!q) return true;
       return (
-        c.id.toLowerCase().includes(effectiveSearch) ||
-        (c.model || '').toLowerCase().includes(effectiveSearch) ||
-        (c.provider || '').toLowerCase().includes(effectiveSearch)
+        c.id.toLowerCase().includes(q) ||
+        (c.model || '').toLowerCase().includes(q) ||
+        (c.provider || '').toLowerCase().includes(q)
       );
     });
-  }, [conversations, channelFilter, langFilter, effectiveSearch]);
-
-  if (!isAuthenticated) {
-    return (
-      <div className="cc-page">
-        <div className="cc-page-header">
-          <div>
-            <h1 className="cc-page-title">Call & Chat Logs</h1>
-            <p className="cc-page-sub">
-              Review transcripts, AI conversation summaries, and recorded voice playback.
-            </p>
-          </div>
-        </div>
-
-        <div className="cc-auth-prompt">
-          <div className="cc-empty-icon">
-            <Lock size={22} />
-          </div>
-          <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700 }}>Administrator Sign-In Required</h2>
-          <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-secondary)', maxWidth: 440 }}>
-            Customer transcripts and call recordings are protected. Sign in to review past voice calls and web chats.
-          </p>
-          <button type="button" className="cc-btn cc-btn-primary" onClick={onOpenLogin} style={{ marginTop: 6 }}>
-            <Lock size={15} />
-            <span>Sign In as Administrator</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
+  }, [conversations, channelFilter, langFilter, localSearch]);
 
   return (
     <div className="cc-page">
       <div className="cc-page-header">
         <div>
-          <h1 className="cc-page-title">Call & Chat Logs</h1>
+          <h1 className="cc-page-title">Conversations</h1>
           <p className="cc-page-sub">
-            Click any session to read the full customer transcript, AI summary, and consented audio playback.
+            Review past voice calls and web chats for {companyName}, read AI summaries, and play recorded audio.
           </p>
         </div>
         <button
@@ -207,12 +171,12 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
           disabled={loading}
         >
           <RefreshCw size={15} className={loading ? 'spin' : ''} />
-          <span>{loading ? 'Loading...' : 'Refresh Logs'}</span>
+          <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
         </button>
       </div>
 
       {error && (
-        <div className="cc-alert cc-alert-error">
+        <div className="cc-alert cc-alert-error" role="alert">
           <span>{error}</span>
           <button type="button" className="cc-btn cc-btn-secondary cc-btn-sm" onClick={() => setError(null)}>
             Dismiss
@@ -221,90 +185,96 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
       )}
 
       {/* Filters Toolbar */}
-      <div className="cc-toolbar">
-        <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 340 }}>
-          <div className="topbar-search" style={{ width: '100%' }}>
-            <Search size={15} className="topbar-search-icon" />
-            <input
-              type="text"
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Filter by session ID or AI model..."
-              aria-label="Filter conversations"
-            />
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <div className="cc-segmented" role="group" aria-label="Filter by channel">
-            {([
-              { id: 'all', label: 'All Channels' },
-              { id: 'voice', label: 'Voice Calls' },
-              { id: 'chat', label: 'Web Chat' },
-            ] as const).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={channelFilter === item.id ? 'active' : ''}
-                onClick={() => setChannelFilter(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
+      <search>
+        <div className="cc-toolbar">
+          <div style={{ flex: '1 1 240px', maxWidth: 340 }}>
+            <div className="topbar-search" style={{ width: '100%' }}>
+              <Search size={15} className="topbar-search-icon" />
+              <input
+                type="search"
+                value={localSearch}
+                onChange={(e) => setLocalSearch(e.target.value)}
+                placeholder="Search by assistant or reference ID..."
+                aria-label="Search conversations"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+            </div>
           </div>
 
-          <div className="cc-segmented" role="group" aria-label="Filter by language">
-            {([
-              { id: 'all', label: 'All Languages' },
-              { id: 'en', label: 'English' },
-              { id: 'si', label: 'Sinhala' },
-              { id: 'ta', label: 'Tamil' },
-            ] as const).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={langFilter === item.id ? 'active' : ''}
-                onClick={() => setLangFilter(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <div className="cc-segmented" role="group" aria-label="Filter by channel">
+              {([
+                { id: 'all', label: 'All Channels' },
+                { id: 'voice', label: 'Voice Calls' },
+                { id: 'chat', label: 'Web Chat' },
+              ] as const).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={channelFilter === item.id ? 'active' : ''}
+                  onClick={() => setChannelFilter(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="cc-segmented" role="group" aria-label="Filter by language">
+              {([
+                { id: 'all', label: 'All Languages' },
+                { id: 'en', label: 'English' },
+                { id: 'si', label: 'Sinhala' },
+                { id: 'ta', label: 'Tamil' },
+              ] as const).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={langFilter === item.id ? 'active' : ''}
+                  onClick={() => setLangFilter(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      </search>
 
       {/* Table or Empty State */}
       {loading ? (
         <div className="cc-empty-state">
           <Clock size={24} className="spin" style={{ color: 'var(--color-accent-primary)' }} />
-          <p style={{ margin: 0, color: 'var(--color-text-secondary)' }}>Loading conversation history...</p>
+          <p className="cc-muted" style={{ margin: 0 }}>Loading conversation history...</p>
         </div>
       ) : filtered.length === 0 ? (
         <div className="cc-empty-state">
           <div className="cc-empty-icon">
             <MessageSquare size={22} />
           </div>
-          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>No Conversations Found</h2>
-          <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', maxWidth: 440 }}>
+          <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700 }}>
+            {conversations.length === 0 ? 'No Conversations Yet' : 'No Matching Conversations'}
+          </h2>
+          <p className="cc-muted" style={{ margin: 0, fontSize: '0.86rem', maxWidth: 420 }}>
             {conversations.length === 0
-              ? 'No voice calls or web chats have been logged yet. Start a test conversation in the Customer App to see it appear here.'
-              : 'No sessions match the selected channel, language, or search filter.'}
+              ? 'Customer calls and chats will appear here automatically once people use your Voice App.'
+              : 'Try adjusting the channel, language, or search filter.'}
           </p>
         </div>
       ) : (
         <div className="table-wrapper" tabIndex={0} role="region" aria-labelledby="conversations-table-caption">
           <table>
-            <caption id="conversations-table-caption" style={{ position: 'absolute', left: -9999 }}>
+            <caption id="conversations-table-caption" className="visually-hidden">
               Customer voice calls and web chat sessions
             </caption>
             <thead>
               <tr>
                 <th scope="col">Session</th>
-                <th scope="col">Started</th>
                 <th scope="col">Duration</th>
                 <th scope="col">Language</th>
-                <th scope="col">AI Brain</th>
-                <th scope="col">Recording</th>
+                <th scope="col">Handled By</th>
+                <th scope="col">Audio</th>
                 <th scope="col" style={{ textAlign: 'right' }}>Transcript</th>
               </tr>
             </thead>
@@ -321,19 +291,21 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span className={`cc-badge ${isVoice ? 'cc-badge-green' : 'cc-badge-blue'}`}>
                           {isVoice ? <Phone size={12} /> : <MessageSquare size={12} />}
-                          {isVoice ? 'Voice' : 'Chat'}
+                          {isVoice ? 'Voice Call' : 'Web Chat'}
                         </span>
-                        <code style={{ fontSize: '0.8rem', fontFamily: 'var(--font-family-mono, monospace)' }}>
-                          {session.id.slice(0, 8)}…
-                        </code>
+                        <div className="cc-cell-stack">
+                          <span>{formatDateTime(session.started_at)}</span>
+                          <span className="cc-cell-meta" style={{ fontSize: '0.73rem' }}>
+                            Ref #{session.id.slice(0, 8)}
+                          </span>
+                        </div>
                       </div>
                     </th>
-                    <td>{formatDateTime(session.started_at)}</td>
                     <td>{formatDuration(session.started_at, session.ended_at)}</td>
                     <td>
                       <span className="cc-badge cc-badge-neutral">{formatLanguage(session.language)}</span>
                     </td>
-                    <td>{session.model || session.provider || 'SLT AI'}</td>
+                    <td>{session.model || session.provider || `${companyName} Assistant`}</td>
                     <td>
                       {session.recording_consent ? (
                         <span className="cc-badge cc-badge-green">
@@ -341,7 +313,7 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
                         </span>
                       ) : (
                         <span className="cc-badge cc-badge-neutral">
-                          <XCircle size={12} /> No audio
+                          <XCircle size={12} /> Text only
                         </span>
                       )}
                     </td>
@@ -354,7 +326,7 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
                           handleSelectSession(session.id);
                         }}
                       >
-                        <span>Inspect</span>
+                        <span>View</span>
                         <ChevronRight size={13} />
                       </button>
                     </td>
@@ -380,9 +352,9 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
               Conversation Transcript
             </h2>
             {selectedId && (
-              <span style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)', fontFamily: 'monospace' }}>
-                Session ID: {selectedId}
-              </span>
+              <p className="cc-dialog-sub">
+                {detail ? `${formatDateTime(detail.started_at)} · ` : ''}Reference #{selectedId.slice(0, 12)}
+              </p>
             )}
           </div>
           <button
@@ -403,47 +375,48 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
               <span>Loading transcript...</span>
             </div>
           ) : !detail ? (
-            <div className="cc-alert cc-alert-error">Failed to load conversation details.</div>
+            <div className="cc-alert cc-alert-error">Could not load conversation details.</div>
           ) : (
             <>
-              {/* Quick Meta Grid */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 10 }}>
                 <div className="cc-check-item" style={{ flexDirection: 'column', gap: 2 }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}>Channel</span>
-                  <strong style={{ textTransform: 'capitalize', fontSize: '0.86rem' }}>{detail.channel}</strong>
+                  <span style={{ fontSize: '0.73rem', color: 'var(--color-text-tertiary)' }}>Channel</span>
+                  <strong style={{ fontSize: '0.86rem' }}>
+                    {detail.channel === 'voice' ? 'Voice Call' : 'Web Chat'}
+                  </strong>
                 </div>
                 <div className="cc-check-item" style={{ flexDirection: 'column', gap: 2 }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}>Language</span>
+                  <span style={{ fontSize: '0.73rem', color: 'var(--color-text-tertiary)' }}>Language</span>
                   <strong style={{ fontSize: '0.86rem' }}>{formatLanguage(detail.language)}</strong>
                 </div>
                 <div className="cc-check-item" style={{ flexDirection: 'column', gap: 2 }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}>Duration</span>
+                  <span style={{ fontSize: '0.73rem', color: 'var(--color-text-tertiary)' }}>Duration</span>
                   <strong style={{ fontSize: '0.86rem' }}>{formatDuration(detail.started_at, detail.ended_at)}</strong>
                 </div>
                 <div className="cc-check-item" style={{ flexDirection: 'column', gap: 2 }}>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-tertiary)' }}>AI Brain</span>
-                  <strong style={{ fontSize: '0.86rem' }}>{detail.model || detail.provider || 'SLT AI'}</strong>
+                  <span style={{ fontSize: '0.73rem', color: 'var(--color-text-tertiary)' }}>Handled By</span>
+                  <strong style={{ fontSize: '0.86rem' }}>
+                    {detail.model || detail.provider || `${companyName} Assistant`}
+                  </strong>
                 </div>
               </div>
 
-              {/* AI Summary */}
               {detail.summary?.text && (
                 <div className="cc-alert cc-alert-info" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
                     <Sparkles size={15} />
-                    <span>AI Conversation Summary</span>
+                    <span>Summary</span>
                   </div>
                   <p style={{ margin: 0, fontSize: '0.85rem', lineHeight: 1.5 }}>{detail.summary.text}</p>
                 </div>
               )}
 
-              {/* Consented Audio Players */}
               {detail.recording_consent && (
                 <div className="cc-card">
                   <div className="cc-card-header" style={{ padding: '12px 16px' }}>
                     <h3 className="cc-card-title" style={{ fontSize: '0.88rem' }}>
                       <Volume2 size={16} style={{ color: 'var(--color-accent-green)' }} />
-                      Recorded Audio Playback
+                      Recorded Audio
                     </h3>
                   </div>
                   <div className="cc-card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
@@ -463,13 +436,12 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
                 </div>
               )}
 
-              {/* Transcript Bubbles */}
               <div>
                 <h3 style={{ margin: '0 0 10px', fontSize: '0.9rem', fontWeight: 700 }}>
                   Messages ({detail.messages?.length ?? 0})
                 </h3>
                 {!detail.messages || detail.messages.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--color-text-secondary)' }}>
+                  <p className="cc-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
                     No messages recorded in this session.
                   </p>
                 ) : (
@@ -482,9 +454,7 @@ export default function Conversations({ searchQuery = '', onOpenLogin }: Convers
                             {isUser ? 'Customer' : 'Assistant'}
                           </div>
                           <div>{m.text}</div>
-                          {m.at && (
-                            <div className="cc-msg-meta">{new Date(m.at).toLocaleTimeString()}</div>
-                          )}
+                          {m.at && <div className="cc-msg-meta">{new Date(m.at).toLocaleTimeString()}</div>}
                         </div>
                       );
                     })}

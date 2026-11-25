@@ -17,11 +17,8 @@ import type {
   VoiceTierResponse,
   AdminUser,
   RoutingRuleItem,
-  SuperAdminOverview,
-  TenantSummary,
-  CreateTenantRequest,
-  TenantAdminSummary,
-  GlobalProvidersStatus,
+  WorkspaceConfig,
+  CompanyOverviewResponse,
 } from '../types/api';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/admin/api';
@@ -252,6 +249,11 @@ class ApiClient {
     return data;
   }
 
+  async updateRoutingRule(id: number, rule: Partial<RoutingRuleItem>): Promise<RoutingRuleItem> {
+    const { data } = await this.client.put<RoutingRuleItem>(`/routing-rules/${id}`, rule);
+    return data;
+  }
+
   async toggleRoutingRule(id: number, status: boolean): Promise<RoutingRuleItem> {
     const { data } = await this.client.post<RoutingRuleItem>(`/routing-rules/${id}/enabled`, { status });
     return data;
@@ -261,54 +263,19 @@ class ApiClient {
     await this.client.delete(`/routing-rules/${id}`);
   }
 
-  // Super Admin Portal (/super-admin/api)
-  async getSuperOverview(): Promise<SuperAdminOverview> {
-    const { data } = await axios.get<SuperAdminOverview>('/super-admin/api/overview', { withCredentials: true });
+  // Scoped Company Overview & Workspace Customization
+  async getCompanyOverview(): Promise<CompanyOverviewResponse> {
+    const { data } = await this.client.get<CompanyOverviewResponse>('/overview');
     return data;
   }
 
-  async getTenants(): Promise<TenantSummary[]> {
-    const { data } = await axios.get<{ tenants: TenantSummary[] }>('/super-admin/api/tenants', { withCredentials: true });
-    return data.tenants || [];
-  }
-
-  async createTenant(body: CreateTenantRequest): Promise<TenantSummary> {
-    const { data } = await axios.post<TenantSummary>('/super-admin/api/tenants', body, { withCredentials: true });
+  async getWorkspaceConfig(): Promise<WorkspaceConfig> {
+    const { data } = await this.client.get<WorkspaceConfig>('/workspace');
     return data;
   }
 
-  async updateTenant(id: number, body: Partial<CreateTenantRequest>): Promise<TenantSummary> {
-    const { data } = await axios.put<TenantSummary>(`/super-admin/api/tenants/${id}`, body, { withCredentials: true });
-    return data;
-  }
-
-  async deleteTenant(id: number): Promise<void> {
-    await axios.delete(`/super-admin/api/tenants/${id}`, { withCredentials: true });
-  }
-
-  async getTenantAdmins(tenantId: number): Promise<TenantAdminSummary[]> {
-    const { data } = await axios.get<{ admins: TenantAdminSummary[] }>(`/super-admin/api/tenants/${tenantId}/admins`, { withCredentials: true });
-    return data.admins || [];
-  }
-
-  async createTenantAdmin(tenantId: number, body: { username: string; password: string; role?: string }): Promise<TenantAdminSummary> {
-    const { data } = await axios.post<TenantAdminSummary>(`/super-admin/api/tenants/${tenantId}/admins`, body, { withCredentials: true });
-    return data;
-  }
-
-  async getGlobalProviders(): Promise<GlobalProvidersStatus> {
-    const { data } = await axios.get<GlobalProvidersStatus>('/super-admin/api/providers', { withCredentials: true });
-    return data;
-  }
-
-  async updateGlobalProviders(body: {
-    stt_strategy?: string;
-    tts_strategy?: string;
-    max_concurrent_cloud_stt?: number;
-    max_concurrent_cloud_tts?: number;
-    max_local_cpu_stt?: number;
-  }): Promise<GlobalProvidersStatus> {
-    const { data } = await axios.put<GlobalProvidersStatus>('/super-admin/api/providers', body, { withCredentials: true });
+  async saveWorkspaceConfig(body: Partial<WorkspaceConfig>): Promise<WorkspaceConfig> {
+    const { data } = await this.client.put<WorkspaceConfig>('/workspace', body);
     return data;
   }
 }

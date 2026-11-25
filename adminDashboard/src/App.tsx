@@ -6,9 +6,9 @@ import ConversationsPage from './pages/Conversations';
 import ConnectedAgentsPage from './pages/ConnectedAgents';
 import RegisterAgent from './pages/RegisterAgent';
 import RoutingRulesPage from './pages/RoutingRules';
+import WorkspaceSettingsPage from './pages/WorkspaceSettings';
 import GatewayAuditPage from './pages/GatewayAudit';
-import SuperAdminPortal from './pages/SuperAdminPortal';
-import LoginModal from './components/Auth/LoginModal';
+import LoginScreen from './components/Auth/LoginScreen';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { api } from './api/client';
@@ -17,25 +17,24 @@ import {
   toLiveHealth,
   type LiveHealthSummary,
 } from './data/liveHealth';
-import type { Agent, TenantSummary } from './types/api';
+import type { Agent } from './types/api';
 
 type View =
   | 'dashboard'
   | 'conversations'
   | 'agents'
   | 'routing'
+  | 'workspace'
   | 'gateway'
-  | 'register'
-  | 'sa-overview'
-  | 'sa-tenants'
-  | 'sa-providers';
+  | 'register';
 
 const POLL_MS = 8000;
 
-function useLiveHealth() {
+function useLiveHealth(enabled: boolean) {
   const [health, setHealth] = useState<LiveHealthSummary>(initialHealth);
 
   const poll = useCallback(async () => {
+    if (!enabled) return;
     try {
       const [body, tier] = await Promise.all([
         api.getHealth(),
@@ -45,56 +44,60 @@ function useLiveHealth() {
     } catch {
       setHealth((prev) => ({ ...prev, online: false }));
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     poll();
     const timer = window.setInterval(poll, POLL_MS);
     return () => {
       window.clearInterval(timer);
     };
-  }, [poll]);
+  }, [poll, enabled]);
 
   return { health, refreshHealth: poll };
 }
 
-function MainLayout() {
-  const { adminUser } = useAuth();
-  const isSuperAdmin = adminUser?.role === 'super_admin';
-  const [portalMode, setPortalMode] = useState<'company' | 'super'>('company');
+function CompanyWorkspace() {
+  const { adminUser, isLoading } = useAuth();
   const [activeNav, setActiveNav] = useState('dashboard');
   const [view, setView] = useState<View>('dashboard');
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
-  const [globalSearch, setGlobalSearch] = useState('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
-  const [tenants, setTenants] = useState<TenantSummary[]>([]);
-  const [scopedTenantId, setScopedTenantId] = useState<number>(() => api.getScopedTenantId() || 1);
-  const { health, refreshHealth } = useLiveHealth();
+  const [customBrandName, setCustomBrandName] = useState<string | null>(null);
+
+  const scopedTenantId = adminUser?.tenant_id || 1;
+  const { health, refreshHealth } = useLiveHealth(Boolean(adminUser));
 
   useEffect(() => {
     if (!adminUser) {
-      setPortalMode('company');
       api.setScopedTenantId(null);
+      setCustomBrandName(null);
+      setView('dashboard');
+      setActiveNav('dashboard');
       return;
     }
-    if (adminUser.role === 'company_admin') {
-      const ownTid = adminUser.tenant_id || 1;
-      setPortalMode('company');
-      setScopedTenantId(ownTid);
-      api.setScopedTenantId(ownTid);
-      setTenants([]);
-      if (view.startsWith('sa-')) {
-        setView('dashboard');
-        setActiveNav('dashboard');
-      }
-    } else if (adminUser.role === 'super_admin') {
-      const saved = api.getScopedTenantId() || adminUser.tenant_id || 1;
-      setScopedTenantId(saved);
-      api.setScopedTenantId(saved);
-      api.getTenants().then(setTenants).catch(() => setTenants([]));
-    }
-  }, [adminUser]);
+    const ownTid = adminUser.tenant_id || 1;
+    api.setScopedTenantId(ownTid);
+    refreshHealth();
+  }, [adminUser, refreshHealth]);
+
+  const activeCompanyName =
+    customBrandName ||
+    adminUser?.tenant_name ||
+    health.tenantName ||
+    'Company Workspace';
+  const activeCompanySlug =
+    adminUser?.tenant_slug ||
+    health.tenantSlug ||
+    '';
+  const isPrimaryTenant = scopedTenantId === 1;
+
+  useEffect(() => {
+    document.title = adminUser
+      ? `${activeCompanyName} — Voice Admin Portal`
+      : 'Sign In — Company Voice AI Portal';
+  }, [adminUser, activeCompanyName]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -102,43 +105,37 @@ function MainLayout() {
     return () => window.clearTimeout(t);
   }, [toastMessage]);
 
+  if (isLoading) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: 'var(--color-bg-secondary)',
+          color: 'var(--color-text-secondary)',
+          fontSize: '0.95rem',
+        }}
+      >
+        Checking session...
+      </div>
+    );
+  }
+
+  if (!adminUser) {
+    return <LoginScreen />;
+  }
+
   const navigateTo = (target: View, navId?: string) => {
     setView(target);
     setActiveNav(navId || (target === 'register' ? 'agents' : target));
   };
 
-  const handlePortalModeChange = (mode: 'company' | 'super') => {
-    if (!isSuperAdmin) return;
-    setPortalMode(mode);
-    setGlobalSearch('');
-    if (mode === 'super') {
-      navigateTo('sa-overview');
-    } else {
-      navigateTo('dashboard');
-    }
-  };
-
-  const handleSwitchTenant = (tid: number) => {
-    if (!isSuperAdmin) return;
-    setScopedTenantId(tid);
-    api.setScopedTenantId(tid);
-    refreshHealth();
-    setPortalMode('company');
-    navigateTo('dashboard');
-    const match = tenants.find((t) => t.id === tid);
-    if (match) setToastMessage(`Switched scoped workspace to ${match.name}.`);
-  };
-
   const handleNavChange = (id: string) => {
     setActiveNav(id);
     setEditingAgent(null);
-    if (id.startsWith('sa-') && isSuperAdmin) {
-      setPortalMode('super');
-      setView(id as View);
-      return;
-    }
-    if (['dashboard', 'conversations', 'agents', 'routing', 'gateway'].includes(id)) {
-      setPortalMode('company');
+    if (['dashboard', 'conversations', 'agents', 'routing', 'workspace', 'gateway'].includes(id)) {
       setView(id as View);
     }
   };
@@ -153,19 +150,6 @@ function MainLayout() {
     navigateTo('register', 'agents');
   };
 
-  const handleSearchSubmit = (q: string) => {
-    const lower = q.toLowerCase();
-    if (view === 'dashboard') {
-      if (lower.includes('bot') || lower.includes('agent') || lower.includes('http')) {
-        navigateTo('agents');
-      } else if (lower.includes('key') || lower.includes('tool') || lower.includes('audit') || lower.includes('otp')) {
-        navigateTo('gateway');
-      } else {
-        navigateTo('conversations');
-      }
-    }
-  };
-
   const renderView = () => {
     switch (view) {
       case 'dashboard':
@@ -173,20 +157,24 @@ function MainLayout() {
           <Dashboard
             key={`dash-${scopedTenantId}`}
             onRegisterAgent={handleOpenCreateAgent}
-            onNavigateToConversations={() => navigateTo('conversations')}
             onNavigateToAgents={() => navigateTo('agents')}
-            onNavigateToGateway={() => navigateTo('gateway')}
+            onNavigateToRouting={() => navigateTo('routing')}
+            onNavigateToWorkspace={() => navigateTo('workspace')}
+            onNavigateToConversations={() => navigateTo('conversations')}
             onRefreshHealth={refreshHealth}
             onToast={(msg) => setToastMessage(msg)}
             health={health}
+            companyName={activeCompanyName}
+            companySlug={activeCompanySlug}
+            companyId={scopedTenantId}
+            isPrimaryTenant={isPrimaryTenant}
           />
         );
       case 'conversations':
         return (
           <ConversationsPage
             key={`conv-${scopedTenantId}`}
-            searchQuery={globalSearch}
-            onOpenLogin={() => setIsLoginModalOpen(true)}
+            companyName={activeCompanyName}
           />
         );
       case 'agents':
@@ -195,27 +183,27 @@ function MainLayout() {
             key={`agents-${scopedTenantId}`}
             onRegisterAgent={handleOpenCreateAgent}
             onEditAgent={handleOpenEditAgent}
-            onOpenLogin={() => setIsLoginModalOpen(true)}
             onBrainChanged={refreshHealth}
-            searchQuery={globalSearch}
+            companyName={activeCompanyName}
+            isPrimaryTenant={isPrimaryTenant}
           />
         );
       case 'register':
         return (
           <RegisterAgent
+            key={`reg-${scopedTenantId}-${editingAgent?.id ?? 'new'}`}
             editingAgent={editingAgent}
             onBack={() => {
               setEditingAgent(null);
               navigateTo('agents');
             }}
-            onOpenLogin={() => setIsLoginModalOpen(true)}
             onSuccess={(name, isEdit) => {
               setEditingAgent(null);
               refreshHealth();
               setToastMessage(
                 isEdit
-                  ? `External chatbot '${name}' updated successfully.`
-                  : `External chatbot '${name}' connected successfully.`
+                  ? `Updated chatbot "${name}".`
+                  : `Connected chatbot "${name}".`
               );
               navigateTo('agents');
             }}
@@ -225,8 +213,23 @@ function MainLayout() {
         return (
           <RoutingRulesPage
             key={`routing-${scopedTenantId}`}
-            searchQuery={globalSearch}
-            onOpenLogin={() => setIsLoginModalOpen(true)}
+            onNavigateToAgents={() => navigateTo('agents')}
+            onRulesChanged={refreshHealth}
+            onToast={(msg) => setToastMessage(msg)}
+          />
+        );
+      case 'workspace':
+        return (
+          <WorkspaceSettingsPage
+            key={`ws-${scopedTenantId}`}
+            companyName={activeCompanyName}
+            companySlug={activeCompanySlug}
+            companyId={scopedTenantId}
+            isPrimaryTenant={isPrimaryTenant}
+            onSaved={(saved) => {
+              if (saved.brand_name) setCustomBrandName(saved.brand_name);
+              refreshHealth();
+            }}
             onToast={(msg) => setToastMessage(msg)}
           />
         );
@@ -234,36 +237,14 @@ function MainLayout() {
         return (
           <GatewayAuditPage
             key={`gateway-${scopedTenantId}`}
-            searchQuery={globalSearch}
-            onOpenLogin={() => setIsLoginModalOpen(true)}
+            companyName={activeCompanyName}
+            isPrimaryTenant={isPrimaryTenant}
           />
         );
-      case 'sa-overview':
-      case 'sa-tenants':
-      case 'sa-providers':
-        return isSuperAdmin ? (
-          <SuperAdminPortal
-            activeTab={
-              view === 'sa-tenants'
-                ? 'tenants'
-                : view === 'sa-providers'
-                ? 'providers'
-                : 'overview'
-            }
-            searchQuery={globalSearch}
-            onInspectCompany={(tenant) => handleSwitchTenant(tenant.id)}
-            onToast={(msg) => setToastMessage(msg)}
-          />
-        ) : null;
       default:
         return null;
     }
   };
-
-  const activeCompanyName =
-    tenants.find((t) => t.id === scopedTenantId)?.name ||
-    adminUser?.tenant_name ||
-    'SLT Mobitel';
 
   return (
     <div className="app-layout">
@@ -271,9 +252,6 @@ function MainLayout() {
         activeNav={activeNav}
         onNavChange={handleNavChange}
         health={health}
-        portalMode={portalMode}
-        onPortalModeChange={isSuperAdmin ? handlePortalModeChange : undefined}
-        isSuperAdmin={isSuperAdmin}
         companyName={activeCompanyName}
       />
       <div className="main-wrapper">
@@ -281,18 +259,13 @@ function MainLayout() {
           activeNav={activeNav}
           backendOnline={health.online}
           activeBrainName={health.activeBrainName}
-          searchQuery={globalSearch}
-          onSearchChange={setGlobalSearch}
-          onSearchSubmit={handleSearchSubmit}
-          onOpenLoginModal={() => setIsLoginModalOpen(true)}
-          portalMode={portalMode}
           scopedTenantId={scopedTenantId}
-          tenants={tenants}
-          onSwitchTenant={isSuperAdmin ? handleSwitchTenant : undefined}
+          companyName={activeCompanyName}
+          companySlug={activeCompanySlug}
         />
         <main className="main-content">
           {toastMessage && (
-            <div className="cc-alert cc-alert-success" style={{ marginBottom: 18 }}>
+            <div className="cc-alert cc-alert-success" role="status" style={{ marginBottom: 18 }}>
               <span>{toastMessage}</span>
               <button
                 type="button"
@@ -307,12 +280,6 @@ function MainLayout() {
           {renderView()}
         </main>
       </div>
-
-      <LoginModal
-        isOpen={isLoginModalOpen}
-        onClose={() => setIsLoginModalOpen(false)}
-        onSuccess={() => setToastMessage('Signed in as administrator.')}
-      />
     </div>
   );
 }
@@ -321,7 +288,7 @@ export default function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <MainLayout />
+        <CompanyWorkspace />
       </AuthProvider>
     </ThemeProvider>
   );

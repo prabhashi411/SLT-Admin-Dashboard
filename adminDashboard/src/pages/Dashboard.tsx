@@ -1,59 +1,79 @@
 import { useEffect, useState } from 'react';
 import {
   Bot,
-  Mic,
-  Volume2,
-  ShieldCheck,
   Sparkles,
-  MessageSquare,
   ExternalLink,
   RefreshCw,
   Plus,
-  KeyRound,
   Star,
   RotateCcw,
+  GitBranch,
+  Copy,
+  Check,
+  Sliders,
+  ArrowRight,
+  MessageSquare,
 } from 'lucide-react';
 import StatsCards from '../components/Dashboard/StatsCards';
 import { api } from '../api/client';
-import { useAuth } from '../context/AuthContext';
-import { LIVE_ASSISTANT_URL, type LiveHealthSummary } from '../data/liveHealth';
-import type { RatingsSummary, StatCard } from '../types/api';
+import { getCompanyVoiceAppUrl, type LiveHealthSummary } from '../data/liveHealth';
+import type { CompanyOverviewResponse, RatingsSummary, StatCard } from '../types/api';
 
 interface DashboardProps {
   onRegisterAgent: () => void;
   onNavigateToConversations: () => void;
   onNavigateToAgents: () => void;
-  onNavigateToGateway: () => void;
+  onNavigateToRouting: () => void;
+  onNavigateToWorkspace: () => void;
   onRefreshHealth: () => Promise<void> | void;
   onToast?: (message: string) => void;
   health: LiveHealthSummary;
+  companyName?: string;
+  companySlug?: string;
+  companyId?: number;
+  isPrimaryTenant?: boolean;
 }
 
 export default function Dashboard({
   onRegisterAgent,
   onNavigateToConversations,
   onNavigateToAgents,
-  onNavigateToGateway,
+  onNavigateToRouting,
+  onNavigateToWorkspace,
   onRefreshHealth,
   onToast,
   health,
+  companyName = 'Company Workspace',
+  companySlug = '',
+  companyId = 1,
+  isPrimaryTenant = false,
 }: DashboardProps) {
-  const { isAuthenticated } = useAuth();
+  const [overview, setOverview] = useState<CompanyOverviewResponse | null>(null);
   const [ratings, setRatings] = useState<RatingsSummary | null>(null);
-  const [agentCount, setAgentCount] = useState<number | null>(null);
+  const [agentCount, setAgentCount] = useState<number>(0);
+  const [rulesCount, setRulesCount] = useState<number>(0);
+  const [activeRulesCount, setActiveRulesCount] = useState<number>(0);
   const [switchingBack, setSwitchingBack] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const effectiveBrand = overview?.workspace?.brand_name || overview?.tenant?.name || companyName;
+  const effectiveSlug = overview?.tenant?.slug || companySlug;
+  const voiceAppUrl = getCompanyVoiceAppUrl(effectiveSlug, companyId);
 
   const loadSummaryData = async () => {
     try {
-      const r = await api.getRatings(30).catch(() => null);
+      const [ov, r, res, rules] = await Promise.all([
+        api.getCompanyOverview().catch(() => null),
+        api.getRatings(30).catch(() => null),
+        api.getAgents().catch(() => null),
+        api.getRoutingRules().catch(() => []),
+      ]);
+      if (ov) setOverview(ov);
       if (r) setRatings(r);
-      if (isAuthenticated) {
-        const res = await api.getAgents().catch(() => null);
-        if (res) setAgentCount(res.agents.length);
-      } else {
-        setAgentCount(null);
-      }
+      if (res) setAgentCount(res.agents.length);
+      setRulesCount(rules.length);
+      setActiveRulesCount(rules.filter((rule) => rule.status).length);
     } catch {
       // Ignore partial telemetry failures
     }
@@ -61,7 +81,7 @@ export default function Dashboard({
 
   useEffect(() => {
     loadSummaryData();
-  }, [isAuthenticated]);
+  }, [companyId]);
 
   const handleRefreshAll = async () => {
     setRefreshing(true);
@@ -72,67 +92,82 @@ export default function Dashboard({
     }
   };
 
-  const handleSwitchToBuiltIn = async () => {
+  const handleDeactivateDefaultBot = async () => {
     setSwitchingBack(true);
     try {
       await api.deactivateAgent();
-      await onRefreshHealth();
-      onToast?.('Switched customer replies back to the Built-in SLT AI Assistant.');
+      await Promise.all([onRefreshHealth(), loadSummaryData()]);
+      onToast?.(
+        isPrimaryTenant
+          ? 'Switched customer replies back to the Built-in Assistant.'
+          : `Paused default chatbot. ${effectiveBrand} will use Topic Rules or your fallback message.`
+      );
     } catch {
-      onToast?.('Please sign in as an administrator to switch the active brain.');
+      onToast?.('Could not update the active chatbot.');
     } finally {
       setSwitchingBack(false);
     }
   };
 
-  const voiceModeLabel = health.voiceTier === 'gemini_live' ? 'Gemini Live' : 'Whisper + TTS';
-  const voiceModeSub =
-    health.voiceTier === 'gemini_live'
-      ? 'Real-time cloud voice (EN · SI · TA)'
-      : 'Local Whisper speech + Edge/Piper voice';
+  const handleCopyVoiceLink = async () => {
+    try {
+      await navigator.clipboard.writeText(voiceAppUrl);
+      setCopiedLink(true);
+      onToast?.(`Copied ${effectiveBrand} voice link to clipboard.`);
+      window.setTimeout(() => setCopiedLink(false), 2200);
+    } catch {
+      onToast?.(`Voice link: ${voiceAppUrl}`);
+    }
+  };
 
-  const avgRating = ratings?.average !== null && ratings?.average !== undefined ? ratings.average.toFixed(1) : '—';
+  const fallbackMode =
+    overview?.workspace?.fallback_mode ||
+    health.fallbackMode ||
+    (isPrimaryTenant ? 'builtin_slt' : 'custom_message');
+
+  const fallbackLabel =
+    isPrimaryTenant && fallbackMode === 'builtin_slt'
+      ? 'Built-in Assistant'
+      : fallbackMode === 'company_llm'
+      ? 'Company Knowledge AI'
+      : 'Custom Fallback Message';
+
+  const avgRating =
+    ratings?.average !== null && ratings?.average !== undefined ? ratings.average.toFixed(1) : '—';
   const totalReviews = ratings?.count ?? 0;
-
-  const gatewayStatus = !health.online
-    ? 'Offline'
-    : health.mcpHub?.breaker_open
-    ? 'Paused'
-    : health.mcpHub?.reachable
-    ? 'Ready'
-    : 'Direct Mode';
+  const sessions24h = overview
+    ? (overview.conversations.verified_24h || 0) + (overview.conversations.guest_24h || 0)
+    : 0;
+  const callQuota = overview?.tenant?.max_concurrent_sessions ?? 50;
 
   const stats: StatCard[] = [
     {
       id: 'brain',
-      label: 'Active AI Brain',
-      value: health.isExternalActive ? 'External Bot' : 'SLT Built-in AI',
-      sub: health.isExternalActive
-        ? `Answering as "${health.activeBrainName}"`
-        : agentCount !== null
-        ? `${agentCount} external chatbot${agentCount === 1 ? '' : 's'} on standby`
-        : 'Hybrid cloud + automatic local backup',
+      label: 'Active Assistant',
+      value: health.isExternalActive ? health.activeBrainName : fallbackLabel,
+      sub: `${agentCount} connected chatbot${agentCount === 1 ? '' : 's'}`,
     },
     {
-      id: 'voice',
-      label: 'Voice Mode',
-      value: voiceModeLabel,
-      sub: voiceModeSub,
+      id: 'routing',
+      label: 'Topic Routing',
+      value: `${activeRulesCount} active`,
+      sub:
+        rulesCount > 0
+          ? `${rulesCount} total rule${rulesCount === 1 ? '' : 's'} configured`
+          : 'Route billing or support to specific bots',
+    },
+    {
+      id: 'capacity',
+      label: 'Calls Today (24h)',
+      value: `${sessions24h}`,
+      sub: `${overview?.tenant?.plan || 'Enterprise'} plan · Up to ${callQuota} live calls`,
     },
     {
       id: 'csat',
-      label: 'Customer Satisfaction',
-      value: avgRating === '—' ? 'No ratings' : `${avgRating} / 5`,
+      label: 'Customer Rating',
+      value: avgRating === '—' ? 'No ratings yet' : `${avgRating} / 5`,
       trend: totalReviews > 0 ? { value: `${totalReviews} reviews`, direction: 'up' } : undefined,
-      sub: 'Based on customer ratings over the last 30 days',
-    },
-    {
-      id: 'tools',
-      label: 'SLT Account Tools',
-      value: gatewayStatus,
-      sub: health.online
-        ? `${health.hubSessions} active session${health.hubSessions === 1 ? '' : 's'} · ${health.hubAvgToolMs || 0} ms avg`
-        : 'Waiting for backend on port 8000',
+      sub: 'Collected over the last 30 days',
     },
   ];
 
@@ -145,9 +180,9 @@ export default function Dashboard({
       {/* Header */}
       <div className="cc-page-header">
         <div>
-          <h1 className="cc-page-title">System Overview</h1>
+          <h1 className="cc-page-title">{effectiveBrand}</h1>
           <p className="cc-page-sub">
-            A quick look at which AI is answering your customers, voice system health, and recent feedback.
+            See which assistant is answering your customers right now, check recent calls, and share your voice link.
           </p>
         </div>
         <div className="cc-header-actions">
@@ -160,157 +195,179 @@ export default function Dashboard({
             <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
-          <button
-            type="button"
-            className="cc-btn cc-btn-primary"
-            onClick={onRegisterAgent}
-          >
+          <button type="button" className="cc-btn cc-btn-primary" onClick={onRegisterAgent}>
             <Plus size={15} />
-            <span>Connect External Chatbot</span>
+            <span>Connect Chatbot</span>
           </button>
         </div>
       </div>
 
-      {/* Hero Banner: Who is answering right now? */}
-      <section className="cc-hero-banner" aria-label="Active answering assistant">
-        <div>
+      {/* Live Status Hero Banner (Streamlined to 2 primary actions + clean share bar) */}
+      <section className="cc-hero-banner" aria-label="Live answering status">
+        <div style={{ flex: '1 1 420px', minWidth: 0 }}>
           <div className="cc-hero-eyebrow">
             <Sparkles size={14} />
-            <span>{health.online ? 'Live Routing Status' : 'Backend Offline'}</span>
+            <span>{health.online ? 'Live Voice Assistant' : 'Voice Server Offline'}</span>
           </div>
           <h2 className="cc-hero-title">
             {!health.online
-              ? 'Voice Server Not Reachable'
+              ? 'Voice Server Is Not Reachable'
               : health.isExternalActive
-              ? `External Chatbot Active: ${health.activeBrainName}`
-              : 'Built-in SLT AI Assistant is Answering Calls & Chats'}
+              ? `${health.activeBrainName} is answering customers`
+              : isPrimaryTenant && fallbackMode === 'builtin_slt'
+              ? `${effectiveBrand} Built-in Assistant is active`
+              : `Using ${fallbackLabel} (No default chatbot active)`}
           </h2>
           <p className="cc-hero-desc">
             {!health.online
-              ? 'Make sure the Python backend is running on port 8000 to accept customer voice calls and text chats.'
+              ? 'Your voice server is currently offline. Once it reconnects, calls and chats will resume automatically.'
               : health.isExternalActive
-              ? 'All incoming customer questions are currently forwarded to your connected external chatbot, while our local voice engine speaks replies back in English, Sinhala, or Tamil.'
-              : 'The built-in SLT AI handles billing, data balance, broadband, and support questions natively in English, Sinhala, and Tamil with automatic backup failover.'}
+              ? 'Customer voice calls and chats are answered by your connected chatbot and spoken aloud in English, Sinhala, or Tamil.'
+              : 'Connect a chatbot or add topic routing rules so your own AI answers customer questions automatically.'}
           </p>
+
+          <div className="cc-link-bar">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+              <span style={{ fontSize: '0.72rem', opacity: 0.8, fontWeight: 600 }}>
+                Customer Voice App Link
+              </span>
+              <code>{voiceAppUrl}</code>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+              <button type="button" className="cc-hero-btn-ghost" style={{ padding: '7px 12px' }} onClick={handleCopyVoiceLink}>
+                {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+              </button>
+              <a
+                href={voiceAppUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="cc-hero-btn-ghost"
+                style={{ padding: '7px 12px' }}
+              >
+                <ExternalLink size={14} />
+                <span>Open</span>
+              </a>
+            </div>
+          </div>
         </div>
 
         <div className="cc-hero-actions">
-          {health.isExternalActive && isAuthenticated && (
+          <button type="button" className="cc-hero-btn-light" onClick={onNavigateToAgents}>
+            <Bot size={15} />
+            <span>{health.isExternalActive ? 'Manage Chatbots' : 'Connect Chatbot'}</span>
+          </button>
+          {health.isExternalActive && (
             <button
               type="button"
-              className="cc-hero-btn-light"
-              onClick={handleSwitchToBuiltIn}
+              className="cc-hero-btn-ghost"
+              onClick={handleDeactivateDefaultBot}
               disabled={switchingBack}
             >
               <RotateCcw size={15} />
-              <span>{switchingBack ? 'Switching...' : 'Switch to Built-in AI'}</span>
+              <span>
+                {switchingBack ? 'Updating...' : isPrimaryTenant ? 'Use Built-in AI' : 'Pause Default Bot'}
+              </span>
             </button>
           )}
-          <button
-            type="button"
-            className={health.isExternalActive && isAuthenticated ? 'cc-hero-btn-ghost' : 'cc-hero-btn-light'}
-            onClick={onNavigateToAgents}
-          >
-            <Bot size={15} />
-            <span>{health.isExternalActive ? 'Manage Chatbots' : 'Switch / Connect Chatbot'}</span>
-          </button>
-          <a
-            href={LIVE_ASSISTANT_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="cc-hero-btn-ghost"
-          >
-            <ExternalLink size={15} />
-            <span>Test Voice App</span>
-          </a>
         </div>
       </section>
 
       {/* 4 KPI Cards */}
       <StatsCards stats={stats} />
 
-      {/* 2-Column Plain-English Health & CSAT */}
+      {/* 2-Column Scannable Readiness + Customer Satisfaction */}
       <div className="cc-two-col">
-        {/* Left: Plain-English System Checklist */}
         <section className="cc-card">
           <div className="cc-card-header">
             <div>
-              <h2 className="cc-card-title">How Everything Is Running</h2>
-              <p className="cc-card-sub">Live check of speech, voice output, AI brain, and account security</p>
+              <h2 className="cc-card-title">Workspace Setup</h2>
+              <p className="cc-card-sub">Quick check of your assistant’s core settings</p>
             </div>
             <span className={`cc-badge ${health.online ? 'cc-badge-green' : 'cc-badge-red'}`}>
-              {health.online ? 'All Systems Ready' : 'Server Offline'}
+              {health.online ? 'Ready' : 'Offline'}
             </span>
           </div>
 
-          <div className="cc-card-body">
-            <div className="cc-checklist">
-              <div className="cc-check-item">
-                <div className="cc-check-icon">
-                  <Mic size={16} />
-                </div>
-                <div>
-                  <div className="cc-check-title">1. Speech Recognition (Hearing Customers)</div>
-                  <div className="cc-check-desc">
-                    {health.voiceTier === 'gemini_live'
-                      ? 'Using Gemini Live real-time audio understanding for English, Sinhala, and Tamil.'
-                      : 'Using local Whisper speech-to-text across English, Sinhala, and Tamil with automatic language detection.'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="cc-check-item">
-                <div className="cc-check-icon green">
-                  <Volume2 size={16} />
-                </div>
-                <div>
-                  <div className="cc-check-title">2. Voice Replies (Speaking Back)</div>
-                  <div className="cc-check-desc">
-                    {health.speechEngine?.engine
-                      ? `Active voice engine: ${health.speechEngine.engine}. Common greetings are pre-cached for instant playback.`
-                      : 'Speaks replies naturally sentence-by-sentence in English, Sinhala, and Tamil.'}
-                  </div>
-                </div>
-              </div>
-
-              <div className="cc-check-item">
-                <div className="cc-check-icon">
+          <div className="cc-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <button type="button" className="cc-quick-action" onClick={onNavigateToAgents}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className={`cc-check-icon ${health.isExternalActive ? 'green' : ''}`}>
                   <Bot size={16} />
                 </div>
                 <div>
-                  <div className="cc-check-title">3. AI Brain & Backup Safety Net</div>
+                  <div className="cc-check-title">Connected Chatbots</div>
                   <div className="cc-check-desc">
                     {health.isExternalActive
-                      ? `Routing questions to external chatbot "${health.activeBrainName}".`
-                      : `Using ${health.cloudModel || 'Cloud AI'} with automatic backup failover if quota or internet drops.`}
+                      ? `${health.activeBrainName} is live (${agentCount} connected)`
+                      : agentCount > 0
+                      ? `${agentCount} chatbot${agentCount === 1 ? '' : 's'} on standby`
+                      : 'No external chatbot connected yet'}
                   </div>
                 </div>
               </div>
+              <ArrowRight size={15} className="cc-muted" />
+            </button>
 
-              <div className="cc-check-item">
-                <div className="cc-check-icon amber">
-                  <ShieldCheck size={16} />
+            <button type="button" className="cc-quick-action" onClick={onNavigateToRouting}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className={`cc-check-icon ${activeRulesCount > 0 ? 'green' : ''}`}>
+                  <GitBranch size={16} />
                 </div>
                 <div>
-                  <div className="cc-check-title">4. Customer Account Security</div>
+                  <div className="cc-check-title">Topic Routing Rules</div>
                   <div className="cc-check-desc">
-                    General FAQ & packages are public; account balances, bills, and add-ons require customer SMS OTP verification.
+                    {activeRulesCount > 0
+                      ? `${activeRulesCount} active rule${activeRulesCount === 1 ? '' : 's'} routing customer questions`
+                      : 'Optional: send billing, support, or sales to specific bots'}
                   </div>
                 </div>
               </div>
-            </div>
+              <ArrowRight size={15} className="cc-muted" />
+            </button>
+
+            <button type="button" className="cc-quick-action" onClick={onNavigateToWorkspace}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className="cc-check-icon green">
+                  <Sliders size={16} />
+                </div>
+                <div>
+                  <div className="cc-check-title">Voice, Branding &amp; Greetings</div>
+                  <div className="cc-check-desc">
+                    Fallback set to {fallbackLabel} · English, Sinhala &amp; Tamil greetings
+                  </div>
+                </div>
+              </div>
+              <ArrowRight size={15} className="cc-muted" />
+            </button>
+
+            <button type="button" className="cc-quick-action" onClick={onNavigateToConversations}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className="cc-check-icon amber">
+                  <MessageSquare size={16} />
+                </div>
+                <div>
+                  <div className="cc-check-title">Recent Conversations</div>
+                  <div className="cc-check-desc">
+                    {sessions24h > 0
+                      ? `${sessions24h} customer session${sessions24h === 1 ? '' : 's'} in the last 24 hours`
+                      : 'Review call transcripts, AI summaries, and recordings'}
+                  </div>
+                </div>
+              </div>
+              <ArrowRight size={15} className="cc-muted" />
+            </button>
           </div>
         </section>
 
-        {/* Right: Customer Satisfaction + Quick Actions */}
         <section className="cc-card">
           <div className="cc-card-header">
             <div>
               <h2 className="cc-card-title">
                 <Star size={17} style={{ color: '#f59e0b' }} />
-                Customer Satisfaction (30 Days)
+                Customer Satisfaction
               </h2>
-              <p className="cc-card-sub">Ratings collected after voice calls and web chats</p>
+              <p className="cc-card-sub">Ratings from {effectiveBrand} voice calls and chats (30 days)</p>
             </div>
             {ratings && ratings.count > 0 && (
               <span className="cc-badge cc-badge-amber">{ratings.average?.toFixed(1)} ★ Average</span>
@@ -323,12 +380,13 @@ export default function Dashboard({
                 <span style={{ fontSize: '0.76rem', color: 'var(--color-text-secondary)', fontWeight: 600 }}>
                   Voice Calls
                 </span>
-                <span style={{ fontSize: '1.25rem', fontWeight: 800 }}>
-                  {ratings?.by_channel?.voice?.average !== null && ratings?.by_channel?.voice?.average !== undefined
+                <span style={{ fontSize: '1.3rem', fontWeight: 800 }}>
+                  {ratings?.by_channel?.voice?.average !== null &&
+                  ratings?.by_channel?.voice?.average !== undefined
                     ? `${ratings.by_channel.voice.average.toFixed(1)} ★`
                     : '—'}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)' }}>
                   {ratings?.by_channel?.voice?.count ?? 0} call ratings
                 </span>
               </div>
@@ -337,12 +395,13 @@ export default function Dashboard({
                 <span style={{ fontSize: '0.76rem', color: 'var(--color-text-secondary)', fontWeight: 600 }}>
                   Web Chat
                 </span>
-                <span style={{ fontSize: '1.25rem', fontWeight: 800 }}>
-                  {ratings?.by_channel?.chat?.average !== null && ratings?.by_channel?.chat?.average !== undefined
+                <span style={{ fontSize: '1.3rem', fontWeight: 800 }}>
+                  {ratings?.by_channel?.chat?.average !== null &&
+                  ratings?.by_channel?.chat?.average !== undefined
                     ? `${ratings.by_channel.chat.average.toFixed(1)} ★`
                     : '—'}
                 </span>
-                <span style={{ fontSize: '0.74rem', color: 'var(--color-text-tertiary)' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--color-text-tertiary)' }}>
                   {ratings?.by_channel?.chat?.count ?? 0} chat ratings
                 </span>
               </div>
@@ -362,25 +421,6 @@ export default function Dashboard({
                   </div>
                 );
               })}
-            </div>
-
-            <div style={{ borderTop: '1px solid var(--color-border-light)', paddingTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="cc-btn cc-btn-secondary"
-                onClick={onNavigateToConversations}
-              >
-                <MessageSquare size={15} />
-                <span>Review Call & Chat Logs</span>
-              </button>
-              <button
-                type="button"
-                className="cc-btn cc-btn-secondary"
-                onClick={onNavigateToGateway}
-              >
-                <KeyRound size={15} />
-                <span>API Keys & Audit Log</span>
-              </button>
             </div>
           </div>
         </section>
