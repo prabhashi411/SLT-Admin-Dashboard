@@ -160,6 +160,13 @@ export interface WorkspaceConfig {
   default_voice_style: 'female_natural' | 'male';
   avatar_enabled: boolean;
   avatar_gender: 'male' | 'female';
+  native_voice_enabled: boolean;
+  allow_native_live_voice?: boolean;
+  native_voice_name: string;
+  native_role_prompt: string;
+  native_guardrails: string;
+  support_phone: string;
+  support_email: string;
 }
 
 export interface CompanyOverviewResponse {
@@ -173,6 +180,7 @@ export interface CompanyOverviewResponse {
     stt_provider: string;
     tts_provider: string;
     max_concurrent_sessions: number;
+    allow_native_live_voice?: boolean;
     is_primary: boolean;
   };
   workspace: WorkspaceConfig;
@@ -193,6 +201,7 @@ export interface HealthResponse {
     name: string;
     status: string;
     plan: string;
+    allow_native_live_voice?: boolean;
     is_primary: boolean;
   };
   workspace?: Partial<WorkspaceConfig>;
@@ -226,6 +235,9 @@ export interface HealthResponse {
 export interface VoiceTierResponse {
   tier: 'gemini_live' | 'local';
   model: string | null;
+  native_voice_allowed?: boolean;
+  native_voice_enabled?: boolean;
+  reason?: string;
 }
 
 export interface AdminUser {
@@ -259,4 +271,53 @@ export interface StatCard {
     direction: 'up' | 'down';
   };
   sub: string;
+}
+
+export interface KnowledgeImportPage {
+  url: string;
+  title: string;
+  chars: number;
+  rendered_with_browser?: boolean;
+}
+
+export interface KnowledgeImportJob {
+  id: number;
+  tenant_id: number;
+  source_url: string;
+  domain: string;
+  status: 'pending' | 'crawling' | 'extracting' | 'ready' | 'approved' | 'failed';
+  max_pages: number;
+  pages_discovered: number;
+  pages_crawled: number;
+  pages_skipped: number;
+  rendered_with_browser: boolean;
+  progress_message: string;
+  error_message: string | null;
+  suggested_support_phone: string | null;
+  suggested_support_email: string | null;
+  chunks_ready: number;
+  extracted_pages: KnowledgeImportPage[];
+  generated_knowledge?: string;
+  created_at: string | null;
+  updated_at: string | null;
+  approved_at: string | null;
+}
+
+export interface KnowledgeImportListResponse {
+  imports: KnowledgeImportJob[];
+  indexed_chunks: number;
+}
+
+export interface ApproveKnowledgeImportRequest {
+  knowledge_context: string;
+  mode: 'replace' | 'append';
+  apply_contacts?: boolean;
+  support_phone?: string | null;
+  support_email?: string | null;
+}
+
+export interface ApproveKnowledgeImportResponse {
+  import: KnowledgeImportJob;
+  workspace: WorkspaceConfig;
+  indexed_chunks: number;
 }

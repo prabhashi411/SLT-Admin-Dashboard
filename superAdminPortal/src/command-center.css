@@ -1403,3 +1403,15 @@ dialog::backdrop {
     grid-template-columns: 1fr;
   }
 }
+
+/* Native <input type="checkbox" switch> progressive enhancement (modern-web-guidance) */
+input[type="checkbox"][switch] {
+  accent-color: var(--primary, #0f52ba);
+  margin: 0;
+  cursor: pointer;
+}
+
+input[type="checkbox"][switch]:focus-visible {
+  outline: 3px solid var(--primary, #0f52ba);
+  outline-offset: 3px;
+}

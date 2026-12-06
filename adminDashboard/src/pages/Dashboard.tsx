@@ -128,6 +128,8 @@ export default function Dashboard({
   const fallbackLabel =
     isPrimaryTenant && fallbackMode === 'builtin_slt'
       ? 'Built-in Assistant'
+      : health.isNativeLiveActive
+      ? `${overview?.workspace?.assistant_name || effectiveBrand} (Native Live)`
       : fallbackMode === 'company_llm'
       ? 'Company Knowledge AI'
       : 'Custom Fallback Message';
@@ -214,6 +216,8 @@ export default function Dashboard({
               ? 'Voice Server Is Not Reachable'
               : health.isExternalActive
               ? `${health.activeBrainName} is answering customers`
+              : health.isNativeLiveActive
+              ? `${health.activeBrainName} is live (Native Speech-to-Speech)`
               : isPrimaryTenant && fallbackMode === 'builtin_slt'
               ? `${effectiveBrand} Built-in Assistant is active`
               : `Using ${fallbackLabel} (No default chatbot active)`}
@@ -222,8 +226,10 @@ export default function Dashboard({
             {!health.online
               ? 'Your voice server is currently offline. Once it reconnects, calls and chats will resume automatically.'
               : health.isExternalActive
-              ? 'Customer voice calls and chats are answered by your connected chatbot and spoken aloud in English, Sinhala, or Tamil.'
-              : 'Connect a chatbot or add topic routing rules so your own AI answers customer questions automatically.'}
+              ? 'Customer voice calls and chats are answered by your connected external chatbot via STT and TTS in English, Sinhala, or Tamil.'
+              : health.isNativeLiveActive
+              ? 'Customers speak directly with your Built-in Native Live Voice Agent (direct audio-in/audio-out) using your company knowledge, voice, and guardrails.'
+              : 'Launch a Built-in Native Voice Agent or connect an external chatbot so your own AI answers customer questions automatically.'}
           </p>
 
           <div className="cc-link-bar">
@@ -253,9 +259,13 @@ export default function Dashboard({
         </div>
 
         <div className="cc-hero-actions">
-          <button type="button" className="cc-hero-btn-light" onClick={onNavigateToAgents}>
+          <button type="button" className="cc-hero-btn-light" onClick={onNavigateToWorkspace}>
+            <Sparkles size={15} />
+            <span>{health.isNativeLiveActive ? 'Configure Native Agent' : 'Native Voice Builder'}</span>
+          </button>
+          <button type="button" className="cc-hero-btn-ghost" onClick={onNavigateToAgents}>
             <Bot size={15} />
-            <span>{health.isExternalActive ? 'Manage Chatbots' : 'Connect Chatbot'}</span>
+            <span>{health.isExternalActive ? 'Manage Chatbots' : 'External Chatbots'}</span>
           </button>
           {health.isExternalActive && (
             <button
@@ -266,7 +276,7 @@ export default function Dashboard({
             >
               <RotateCcw size={15} />
               <span>
-                {switchingBack ? 'Updating...' : isPrimaryTenant ? 'Use Built-in AI' : 'Pause Default Bot'}
+                {switchingBack ? 'Updating...' : isPrimaryTenant ? 'Use Built-in AI' : 'Pause External Bot'}
               </span>
             </button>
           )}

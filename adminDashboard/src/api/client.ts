@@ -19,6 +19,10 @@ import type {
   RoutingRuleItem,
   WorkspaceConfig,
   CompanyOverviewResponse,
+  KnowledgeImportJob,
+  KnowledgeImportListResponse,
+  ApproveKnowledgeImportRequest,
+  ApproveKnowledgeImportResponse,
 } from '../types/api';
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/admin/api';
@@ -277,6 +281,40 @@ class ApiClient {
   async saveWorkspaceConfig(body: Partial<WorkspaceConfig>): Promise<WorkspaceConfig> {
     const { data } = await this.client.put<WorkspaceConfig>('/workspace', body);
     return data;
+  }
+
+  // Website Knowledge Importer (strictly tenant-scoped)
+  async startKnowledgeImport(url: string, maxPages = 15): Promise<KnowledgeImportJob> {
+    const { data } = await this.client.post<KnowledgeImportJob>('/workspace/knowledge/import', {
+      url,
+      max_pages: maxPages,
+    });
+    return data;
+  }
+
+  async getKnowledgeImports(): Promise<KnowledgeImportListResponse> {
+    const { data } = await this.client.get<KnowledgeImportListResponse>('/workspace/knowledge/imports');
+    return data;
+  }
+
+  async getKnowledgeImportJob(id: number): Promise<KnowledgeImportJob> {
+    const { data } = await this.client.get<KnowledgeImportJob>(`/workspace/knowledge/imports/${id}`);
+    return data;
+  }
+
+  async approveKnowledgeImport(
+    id: number,
+    body: ApproveKnowledgeImportRequest
+  ): Promise<ApproveKnowledgeImportResponse> {
+    const { data } = await this.client.post<ApproveKnowledgeImportResponse>(
+      `/workspace/knowledge/imports/${id}/approve`,
+      body
+    );
+    return data;
+  }
+
+  async deleteKnowledgeImport(id: number): Promise<void> {
+    await this.client.delete(`/workspace/knowledge/imports/${id}`);
   }
 }
 

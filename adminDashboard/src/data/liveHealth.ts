@@ -11,6 +11,9 @@ export interface LiveHealthSummary {
   isPrimaryTenant: boolean;
   activeBrainName: string;
   isExternalActive: boolean;
+  nativeVoiceAllowed: boolean;
+  nativeVoiceEnabled: boolean;
+  isNativeLiveActive: boolean;
   fallbackMode: string;
   voiceTier: string;
   cloudModel: string;
@@ -66,6 +69,9 @@ export const initialHealth: LiveHealthSummary = {
   isPrimaryTenant: true,
   activeBrainName: 'Connecting...',
   isExternalActive: false,
+  nativeVoiceAllowed: false,
+  nativeVoiceEnabled: false,
+  isNativeLiveActive: false,
   fallbackMode: 'custom_message',
   voiceTier: 'local',
   cloudModel: '',
@@ -95,8 +101,18 @@ export function toLiveHealth(health: any, tier: any): LiveHealthSummary {
 
   const isPrimary = tenant ? Boolean(tenant.is_primary) : true;
   const fallbackMode = String(workspace?.fallback_mode || (isPrimary ? 'builtin_slt' : 'custom_message'));
+  const nativeVoiceAllowed = Boolean(
+    tier?.native_voice_allowed ?? tenant?.allow_native_live_voice ?? workspace?.allow_native_live_voice ?? isPrimary
+  );
+  const nativeVoiceEnabled = Boolean(
+    tier?.native_voice_enabled ?? workspace?.native_voice_enabled ?? isPrimary
+  );
+  const isExternalActive = Boolean(external?.name);
+  const isNativeLiveActive = !isExternalActive && nativeVoiceAllowed && nativeVoiceEnabled;
   const defaultBrainLabel = isPrimary
     ? String(workspace?.assistant_name || 'Built-in Assistant')
+    : isNativeLiveActive
+    ? String(workspace?.assistant_name || `${workspace?.brand_name || tenant?.name || 'Company'} Voice Agent`)
     : fallbackMode === 'company_llm'
     ? `${workspace?.brand_name || tenant?.name || 'Company'} Knowledge AI`
     : 'Standby (Custom Fallback)';
@@ -109,7 +125,10 @@ export function toLiveHealth(health: any, tier: any): LiveHealthSummary {
     tenantSlug: String(tenant?.slug || ''),
     isPrimaryTenant: isPrimary,
     activeBrainName: external?.name ? String(external.name) : defaultBrainLabel,
-    isExternalActive: Boolean(external?.name),
+    isExternalActive,
+    nativeVoiceAllowed,
+    nativeVoiceEnabled,
+    isNativeLiveActive,
     fallbackMode,
     voiceTier: tier?.tier ? String(tier.tier) : 'local',
     cloudModel: health?.cloud_llm_model ? String(health.cloud_llm_model) : '',

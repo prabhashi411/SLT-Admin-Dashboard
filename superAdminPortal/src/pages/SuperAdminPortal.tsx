@@ -128,6 +128,7 @@ export default function SuperAdminPortal({
   const [plan, setPlan] = useState<'Starter' | 'Growth' | 'Enterprise'>('Enterprise');
   const [contactEmail, setContactEmail] = useState('');
   const [maxConcurrent, setMaxConcurrent] = useState(50);
+  const [allowNativeLive, setAllowNativeLive] = useState(false);
   const [adminUsername, setAdminUsername] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
   const [savingTenant, setSavingTenant] = useState(false);
@@ -140,6 +141,7 @@ export default function SuperAdminPortal({
   const [editEmail, setEditEmail] = useState('');
   const [editMaxCalls, setEditMaxCalls] = useState(50);
   const [editSpeechProvider, setEditSpeechProvider] = useState('shared_cloud');
+  const [editAllowNativeLive, setEditAllowNativeLive] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Delete confirmation modal
@@ -214,6 +216,7 @@ export default function SuperAdminPortal({
     setPlan('Enterprise');
     setContactEmail('');
     setMaxConcurrent(50);
+    setAllowNativeLive(false);
     setAdminUsername('');
     setAdminPassword('');
     setShowOnboard(true);
@@ -227,6 +230,7 @@ export default function SuperAdminPortal({
     setEditEmail(tenant.contact_email || '');
     setEditMaxCalls(tenant.max_concurrent_sessions || 50);
     setEditSpeechProvider(tenant.stt_provider || 'shared_cloud');
+    setEditAllowNativeLive(Boolean(tenant.allow_native_live_voice));
     setEditingTenant(tenant);
   };
 
@@ -271,6 +275,7 @@ export default function SuperAdminPortal({
         plan,
         contact_email: contactEmail.trim() || null,
         max_concurrent_sessions: Number(maxConcurrent || 50),
+        allow_native_live_voice: allowNativeLive,
         stt_provider: 'shared_cloud',
         tts_provider: 'shared_cloud',
         admin_username: adminUsername.trim() || undefined,
@@ -299,6 +304,7 @@ export default function SuperAdminPortal({
         status: editStatus,
         contact_email: editEmail.trim() || null,
         max_concurrent_sessions: Number(editMaxCalls || 50),
+        allow_native_live_voice: editAllowNativeLive,
         stt_provider: editSpeechProvider,
         tts_provider: editSpeechProvider,
       });
@@ -339,6 +345,21 @@ export default function SuperAdminPortal({
       await loadAll();
     } catch {
       setError('Could not update company status.');
+    }
+  };
+
+  const handleToggleNativeLiveVoice = async (tenant: TenantSummary) => {
+    const next = !tenant.allow_native_live_voice;
+    try {
+      await superApi.updateTenant(tenant.id, { allow_native_live_voice: next });
+      onToast(
+        next
+          ? `Enabled Native Live Voice for ${tenant.name}.`
+          : `Disabled Native Live Voice for ${tenant.name} (STT/TTS only).`
+      );
+      await loadAll();
+    } catch {
+      setError(`Could not update Native Live Voice permission for ${tenant.name}.`);
     }
   };
 
@@ -796,9 +817,36 @@ export default function SuperAdminPortal({
                         </td>
 
                         <td>
-                          <span className="cc-badge cc-badge-blue">
-                            {PROVIDER_LABELS[tenant.stt_provider] || tenant.stt_provider}
-                          </span>
+                          <div className="cc-cell-stack" style={{ gap: 6 }}>
+                            <span className="cc-badge cc-badge-blue">
+                              {PROVIDER_LABELS[tenant.stt_provider] || tenant.stt_provider}
+                            </span>
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                color: tenant.allow_native_live_voice
+                                  ? 'var(--color-accent-green, #059669)'
+                                  : 'var(--color-text-secondary)',
+                              }}
+                              title="Control whether this company can launch a direct speech-to-speech Native Live Voice agent"
+                            >
+                              <input
+                                type="checkbox"
+                                {...({ switch: '' } as Record<string, string>)}
+                                checked={Boolean(tenant.allow_native_live_voice)}
+                                onChange={() => handleToggleNativeLiveVoice(tenant)}
+                                style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
+                              />
+                              <span>
+                                {tenant.allow_native_live_voice ? 'Native Live Voice' : 'STT/TTS Only'}
+                              </span>
+                            </label>
+                          </div>
                         </td>
 
                         <td>
@@ -1063,9 +1111,36 @@ export default function SuperAdminPortal({
                       <tr key={tenant.id}>
                         <th scope="row">{tenant.name}</th>
                         <td>
-                          <span className="cc-badge cc-badge-blue">
-                            {PROVIDER_LABELS[tenant.stt_provider] || tenant.stt_provider}
-                          </span>
+                          <div className="cc-cell-stack" style={{ gap: 6 }}>
+                            <span className="cc-badge cc-badge-blue">
+                              {PROVIDER_LABELS[tenant.stt_provider] || tenant.stt_provider}
+                            </span>
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                color: tenant.allow_native_live_voice
+                                  ? 'var(--color-accent-green, #059669)'
+                                  : 'var(--color-text-secondary)',
+                              }}
+                              title="Control whether this company can launch a direct speech-to-speech Native Live Voice agent"
+                            >
+                              <input
+                                type="checkbox"
+                                {...({ switch: '' } as Record<string, string>)}
+                                checked={Boolean(tenant.allow_native_live_voice)}
+                                onChange={() => handleToggleNativeLiveVoice(tenant)}
+                                style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
+                              />
+                              <span>
+                                {tenant.allow_native_live_voice ? 'Native Live Voice' : 'STT/TTS Only'}
+                              </span>
+                            </label>
+                          </div>
                         </td>
                         <td>
                           {activeStreams} / {tenant.max_concurrent_sessions}
@@ -1193,13 +1268,38 @@ export default function SuperAdminPortal({
                 </label>
                 <input
                   id="ob-email"
+                  name="contact_email"
                   type="email"
                   className="form-input"
                   value={contactEmail}
                   onChange={(e) => setContactEmail(e.target.value)}
                   placeholder="ops@company.lk"
                   autoComplete="email"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
+              </div>
+              <div className="form-group" style={{ marginTop: 4 }}>
+                <label
+                  htmlFor="ob-native-live"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.86rem', fontWeight: 600 }}
+                >
+                  <input
+                    id="ob-native-live"
+                    name="allow_native_live_voice"
+                    type="checkbox"
+                    {...({ switch: '' } as Record<string, string>)}
+                    checked={allowNativeLive}
+                    onChange={(e) => setAllowNativeLive(e.target.checked)}
+                    aria-describedby="ob-native-live-hint"
+                    style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
+                  />
+                  <span>Allow Native Live Voice (Direct Speech-to-Speech)</span>
+                </label>
+                <span id="ob-native-live-hint" className="cc-form-hint">
+                  Lets this company build a direct audio-in/audio-out Gemini Live agent (billed under its concurrent call quota). Leave off for external STT/TTS chatbots only.
+                </span>
               </div>
             </fieldset>
 
@@ -1366,13 +1466,40 @@ export default function SuperAdminPortal({
                 </label>
                 <input
                   id="ed-email"
+                  name="contact_email"
                   type="email"
                   className="form-input"
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
                   placeholder="ops@company.lk"
+                  autoComplete="email"
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
               </div>
+            </div>
+
+            <div className="form-group" style={{ marginTop: 8 }}>
+              <label
+                htmlFor="ed-native-live"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.86rem', fontWeight: 600 }}
+              >
+                <input
+                  id="ed-native-live"
+                  name="allow_native_live_voice"
+                  type="checkbox"
+                  {...({ switch: '' } as Record<string, string>)}
+                  checked={editAllowNativeLive}
+                  onChange={(e) => setEditAllowNativeLive(e.target.checked)}
+                  aria-describedby="ed-native-live-hint"
+                  style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
+                />
+                <span>Allow Native Live Voice (Direct Speech-to-Speech)</span>
+              </label>
+              <span id="ed-native-live-hint" className="cc-form-hint">
+                Enables direct Gemini Live speech-to-speech sessions for this company, subject to its Simultaneous Call Limit.
+              </span>
             </div>
           </div>
 

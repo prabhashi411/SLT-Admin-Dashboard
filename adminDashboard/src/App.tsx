@@ -226,6 +226,9 @@ function CompanyWorkspace() {
             companySlug={activeCompanySlug}
             companyId={scopedTenantId}
             isPrimaryTenant={isPrimaryTenant}
+            isExternalActive={health.isExternalActive}
+            activeExternalName={health.isExternalActive ? health.activeBrainName : null}
+            onNavigateToAgents={() => navigateTo('agents')}
             onSaved={(saved) => {
               if (saved.brand_name) setCustomBrandName(saved.brand_name);
               refreshHealth();

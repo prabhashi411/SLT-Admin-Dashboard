@@ -17,6 +17,7 @@ export interface TenantSummary {
   stt_provider: string;
   tts_provider: string;
   max_concurrent_sessions: number;
+  allow_native_live_voice: boolean;
   agents_count: number;
   portal_agents_count: number;
   live_agents_count: number;
@@ -36,6 +37,7 @@ export interface CreateTenantRequest {
   stt_provider?: string;
   tts_provider?: string;
   max_concurrent_sessions?: number;
+  allow_native_live_voice?: boolean;
   admin_username?: string;
   admin_password?: string;
 }
@@ -78,6 +80,10 @@ export interface GlobalProvidersStatus {
     total_tts_requests: number;
     cloud_tts_requests: number;
     local_tts_fallbacks: number;
+    active_live_sessions?: number;
+    peak_live_sessions?: number;
+    total_live_sessions?: number;
+    live_by_tenant?: Record<string, number>;
     cloud_offload_percent: number;
     active_by_tenant: Record<string, number>;
     requests_by_tenant: Record<string, number>;

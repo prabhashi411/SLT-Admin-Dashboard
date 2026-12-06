@@ -31,7 +31,8 @@ interface SidebarProps {
 }
 
 function voiceEngineLabel(health: LiveHealthSummary): string {
-  return health.voiceTier === 'gemini_live' ? 'Gemini Live' : 'Cloud Ready';
+  if (health.voiceTier === 'gemini_live') return 'Native Live Voice';
+  return health.isExternalActive ? 'STT / TTS Pipeline' : 'Cloud Ready';
 }
 
 export default function Sidebar({
