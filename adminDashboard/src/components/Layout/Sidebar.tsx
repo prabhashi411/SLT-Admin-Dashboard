@@ -16,11 +16,11 @@ interface NavItem {
 
 const companyNavItems: NavItem[] = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-  { id: 'agents', label: 'Chatbots', icon: Bot },
+  { id: 'workspace', label: 'Voice & Agent Setup', icon: Sliders },
+  { id: 'agents', label: 'Connected Chatbots', icon: Bot },
   { id: 'routing', label: 'Topic Routing', icon: GitBranch },
-  { id: 'workspace', label: 'Voice & Branding', icon: Sliders },
-  { id: 'conversations', label: 'Conversations', icon: MessageSquare },
-  { id: 'gateway', label: 'API Keys & Audit', icon: ShieldCheck },
+  { id: 'conversations', label: 'Call Logs & Transcripts', icon: MessageSquare },
+  { id: 'gateway', label: 'Activity & Security', icon: ShieldCheck },
 ];
 
 interface SidebarProps {
@@ -31,8 +31,8 @@ interface SidebarProps {
 }
 
 function voiceEngineLabel(health: LiveHealthSummary): string {
-  if (health.voiceTier === 'gemini_live') return 'Native Live Voice';
-  return health.isExternalActive ? 'STT / TTS Pipeline' : 'Cloud Ready';
+  if (health.voiceTier === 'gemini_live') return 'Direct Live Voice';
+  return health.isExternalActive ? 'External Chatbot' : 'Voice Ready';
 }
 
 export default function Sidebar({

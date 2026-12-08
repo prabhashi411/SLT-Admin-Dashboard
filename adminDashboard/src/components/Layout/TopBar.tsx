@@ -13,12 +13,12 @@ interface TopBarProps {
 }
 
 const SECTION_META: Record<string, { title: string; subtitle: string }> = {
-  dashboard: { title: 'Overview', subtitle: 'Workspace status and satisfaction' },
-  agents: { title: 'Chatbots', subtitle: 'Connected AI assistants' },
-  routing: { title: 'Topic Routing', subtitle: 'Send topics to the right bot' },
-  workspace: { title: 'Voice & Branding', subtitle: 'Appearance, voice, and greetings' },
-  conversations: { title: 'Conversations', subtitle: 'Call and chat transcripts' },
-  gateway: { title: 'API Keys & Audit', subtitle: 'Partner access and activity log' },
+  dashboard: { title: 'Overview', subtitle: 'Live status, call minutes, and satisfaction' },
+  agents: { title: 'Connected Chatbots', subtitle: 'Link your existing webhook or chatbot' },
+  routing: { title: 'Topic Routing', subtitle: 'Send billing or support questions to the right bot' },
+  workspace: { title: 'Voice & Agent Setup', subtitle: 'Role, knowledge, FAQs, voice style, and branding' },
+  conversations: { title: 'Call Logs & Transcripts', subtitle: 'Customer call recordings and summaries' },
+  gateway: { title: 'Activity & Security', subtitle: 'Partner access and change history' },
 };
 
 export default function TopBar({
