@@ -145,6 +145,11 @@ export interface ConversationDetail extends ConversationSessionItem {
   }>;
 }
 
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
+
 export interface WorkspaceConfig {
   brand_name: string;
   assistant_name: string;
@@ -167,6 +172,38 @@ export interface WorkspaceConfig {
   native_guardrails: string;
   support_phone: string;
   support_email: string;
+  faq_items: FaqItem[];
+  agent_paused: boolean;
+  max_session_duration_seconds: number;
+}
+
+export interface RecentUsageSession {
+  id: string;
+  session_id: string;
+  channel: 'Voice' | 'Chat';
+  timestamp: string | null;
+  customer: string;
+  assistant: string;
+  language: string;
+  duration_seconds: number | null;
+  status: string;
+  end_reason: string | null;
+}
+
+export interface WorkspaceUsageSummary {
+  total_sessions: number;
+  voice_sessions: number;
+  chat_sessions: number;
+  sessions_24h: number;
+  total_minutes: number;
+  minutes_24h: number;
+  active_concurrent_sessions: number;
+  max_concurrent_sessions: number;
+  remaining_concurrent_capacity: number;
+  max_session_duration_seconds: number;
+  agent_paused: boolean;
+  faq_count: number;
+  recent_sessions: RecentUsageSession[];
 }
 
 export interface CompanyOverviewResponse {
@@ -188,6 +225,7 @@ export interface CompanyOverviewResponse {
   external_agents?: { total: number; active: number; active_name: string | null };
   routing_rules?: { total: number; active: number };
   conversations: { open: number; verified_24h: number; guest_24h: number };
+  usage?: WorkspaceUsageSummary;
   failed_sessions_24h: number;
   voice_latency_ms: number | null;
   assistant_name: string;

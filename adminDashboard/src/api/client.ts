@@ -283,6 +283,29 @@ class ApiClient {
     return data;
   }
 
+  async previewVoice(payload: {
+    voice_name?: string;
+    voice_style?: string;
+    language?: string;
+    sample_text?: string;
+  }): Promise<{ audioBlobUrl?: string; sampleText?: string }> {
+    const res = await this.client.post('/workspace/voice-preview', payload, {
+      responseType: 'blob',
+    });
+    const contentType = String(res.headers['content-type'] || '').toLowerCase();
+    const blob = res.data as Blob;
+    if (contentType.includes('audio/') || contentType.includes('wav')) {
+      return { audioBlobUrl: URL.createObjectURL(blob) };
+    }
+    const text = await blob.text();
+    try {
+      const parsed = JSON.parse(text) as { sample_text?: string };
+      return { sampleText: parsed.sample_text };
+    } catch {
+      return {};
+    }
+  }
+
   // Website Knowledge Importer (strictly tenant-scoped)
   async startKnowledgeImport(url: string, maxPages = 15): Promise<KnowledgeImportJob> {
     const { data } = await this.client.post<KnowledgeImportJob>('/workspace/knowledge/import', {
