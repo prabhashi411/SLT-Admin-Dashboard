@@ -13,6 +13,10 @@ import {
   Sliders,
   ArrowRight,
   MessageSquare,
+  PauseCircle,
+  PlayCircle,
+  Clock,
+  PhoneCall,
 } from 'lucide-react';
 import StatsCards from '../components/Dashboard/StatsCards';
 import { api } from '../api/client';
@@ -54,12 +58,14 @@ export default function Dashboard({
   const [rulesCount, setRulesCount] = useState<number>(0);
   const [activeRulesCount, setActiveRulesCount] = useState<number>(0);
   const [switchingBack, setSwitchingBack] = useState(false);
+  const [togglingPause, setTogglingPause] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const effectiveBrand = overview?.workspace?.brand_name || overview?.tenant?.name || companyName;
   const effectiveSlug = overview?.tenant?.slug || companySlug;
   const voiceAppUrl = getCompanyVoiceAppUrl(effectiveSlug, companyId);
+  const testVoiceAppUrl = `${voiceAppUrl}${voiceAppUrl.includes('?') ? '&' : '?'}autostart=1`;
 
   const loadSummaryData = async () => {
     try {
@@ -109,6 +115,25 @@ export default function Dashboard({
     }
   };
 
+  const handleToggleAgentPaused = async () => {
+    if (!overview?.workspace) return;
+    const nextPaused = !overview.workspace.agent_paused;
+    setTogglingPause(true);
+    try {
+      await api.saveWorkspaceConfig({ agent_paused: nextPaused });
+      await Promise.all([onRefreshHealth(), loadSummaryData()]);
+      onToast?.(
+        nextPaused
+          ? `${effectiveBrand} voice agent is paused. New callers will hear your custom paused message.`
+          : `${effectiveBrand} voice agent is live and answering customers.`
+      );
+    } catch {
+      onToast?.('Could not update agent live status.');
+    } finally {
+      setTogglingPause(false);
+    }
+  };
+
   const handleCopyVoiceLink = async () => {
     try {
       await navigator.clipboard.writeText(voiceAppUrl);
@@ -134,42 +159,56 @@ export default function Dashboard({
       ? 'Company Knowledge AI'
       : 'Custom Fallback Message';
 
+  const usage = overview?.usage;
+  const agentPaused = Boolean(usage?.agent_paused ?? overview?.workspace?.agent_paused);
   const avgRating =
     ratings?.average !== null && ratings?.average !== undefined ? ratings.average.toFixed(1) : '—';
   const totalReviews = ratings?.count ?? 0;
-  const sessions24h = overview
+  const sessions24h = usage?.sessions_24h ?? (overview
     ? (overview.conversations.verified_24h || 0) + (overview.conversations.guest_24h || 0)
-    : 0;
-  const callQuota = overview?.tenant?.max_concurrent_sessions ?? 50;
+    : 0);
+  const totalSessions = usage?.total_sessions ?? sessions24h;
+  const totalMinutes = usage?.total_minutes ?? 0;
+  const minutes24h = usage?.minutes_24h ?? 0;
+  const callQuota = usage?.max_concurrent_sessions ?? overview?.tenant?.max_concurrent_sessions ?? 50;
+  const activeCallsNow = usage?.active_concurrent_sessions ?? overview?.conversations?.open ?? 0;
+  const remainingCapacity = usage?.remaining_concurrent_capacity ?? Math.max(0, callQuota - activeCallsNow);
+  const recentSessions = usage?.recent_sessions ?? [];
 
   const stats: StatCard[] = [
     {
       id: 'brain',
-      label: 'Active Assistant',
-      value: health.isExternalActive ? health.activeBrainName : fallbackLabel,
-      sub: `${agentCount} connected chatbot${agentCount === 1 ? '' : 's'}`,
+      label: 'Agent Status',
+      value: agentPaused
+        ? 'Paused by You'
+        : health.isExternalActive
+        ? health.activeBrainName
+        : health.isNativeLiveActive
+        ? overview?.workspace?.assistant_name || effectiveBrand
+        : fallbackLabel,
+      sub: agentPaused
+        ? 'Click Resume Live Calls when ready'
+        : health.isNativeLiveActive
+        ? 'Direct Live Voice · Ready for customers'
+        : `${agentCount} connected chatbot${agentCount === 1 ? '' : 's'}`,
     },
     {
-      id: 'routing',
-      label: 'Topic Routing',
-      value: `${activeRulesCount} active`,
-      sub:
-        rulesCount > 0
-          ? `${rulesCount} total rule${rulesCount === 1 ? '' : 's'} configured`
-          : 'Route billing or support to specific bots',
+      id: 'usage-calls',
+      label: 'Total Calls & Chats',
+      value: `${totalSessions.toLocaleString()}`,
+      sub: `${sessions24h} in last 24h · ${usage?.voice_sessions ?? 0} voice / ${usage?.chat_sessions ?? 0} chat`,
+    },
+    {
+      id: 'usage-minutes',
+      label: 'Voice Time Used',
+      value: `${totalMinutes.toFixed(1)} min`,
+      sub: `${minutes24h.toFixed(1)} min today · Max ${Math.round((usage?.max_session_duration_seconds ?? 900) / 60)} min per call`,
     },
     {
       id: 'capacity',
-      label: 'Calls Today (24h)',
-      value: `${sessions24h}`,
-      sub: `${overview?.tenant?.plan || 'Enterprise'} plan · Up to ${callQuota} live calls`,
-    },
-    {
-      id: 'csat',
-      label: 'Customer Rating',
-      value: avgRating === '—' ? 'No ratings yet' : `${avgRating} / 5`,
-      trend: totalReviews > 0 ? { value: `${totalReviews} reviews`, direction: 'up' } : undefined,
-      sub: 'Collected over the last 30 days',
+      label: 'Live Call Capacity',
+      value: `${activeCallsNow} / ${callQuota}`,
+      sub: `${remainingCapacity} concurrent slots free · ${avgRating === '—' ? 'No ratings yet' : `${avgRating} ★ (${totalReviews})`}`,
     },
   ];
 
@@ -209,50 +248,62 @@ export default function Dashboard({
         <div style={{ flex: '1 1 420px', minWidth: 0 }}>
           <div className="cc-hero-eyebrow">
             <Sparkles size={14} />
-            <span>{health.online ? 'Live Voice Assistant' : 'Voice Server Offline'}</span>
+            <span>
+              {!health.online
+                ? 'Voice Server Offline'
+                : agentPaused
+                ? 'Paused by Company Admin'
+                : health.isNativeLiveActive
+                ? 'Live & Taking Customer Calls'
+                : 'Live Voice Assistant'}
+            </span>
           </div>
           <h2 className="cc-hero-title">
             {!health.online
               ? 'Voice Server Is Not Reachable'
+              : agentPaused
+              ? `${effectiveBrand} Voice Agent is Temporarily Paused`
               : health.isExternalActive
               ? `${health.activeBrainName} is answering customers`
               : health.isNativeLiveActive
-              ? `${health.activeBrainName} is live (Native Speech-to-Speech)`
+              ? `${health.activeBrainName} is live (Direct AI Voice)`
               : isPrimaryTenant && fallbackMode === 'builtin_slt'
               ? `${effectiveBrand} Built-in Assistant is active`
-              : `Using ${fallbackLabel} (No default chatbot active)`}
+              : `Using ${fallbackLabel}`}
           </h2>
           <p className="cc-hero-desc">
             {!health.online
               ? 'Your voice server is currently offline. Once it reconnects, calls and chats will resume automatically.'
+              : agentPaused
+              ? 'New callers and chats currently see your custom paused notice while active calls finish safely. Resume anytime in one click.'
               : health.isExternalActive
-              ? 'Customer voice calls and chats are answered by your connected external chatbot via STT and TTS in English, Sinhala, or Tamil.'
+              ? 'Customer voice calls and chats are being answered by your connected chatbot in English, Sinhala, or Tamil.'
               : health.isNativeLiveActive
-              ? 'Customers speak directly with your Built-in Native Live Voice Agent (direct audio-in/audio-out) using your company knowledge, voice, and guardrails.'
-              : 'Launch a Built-in Native Voice Agent or connect an external chatbot so your own AI answers customer questions automatically.'}
+              ? 'Customers speak naturally with your AI Voice Agent using your company background, Quick-Answer FAQs, chosen voice, and boundaries.'
+              : 'Set up your AI Voice Agent or connect an external chatbot so customers get instant voice and chat answers.'}
           </p>
 
           <div className="cc-link-bar">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
               <span style={{ fontSize: '0.72rem', opacity: 0.8, fontWeight: 600 }}>
-                Customer Voice App Link
+                Customer Voice &amp; 3D Avatar Link
               </span>
               <code>{voiceAppUrl}</code>
             </div>
-            <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+            <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap' }}>
               <button type="button" className="cc-hero-btn-ghost" style={{ padding: '7px 12px' }} onClick={handleCopyVoiceLink}>
                 {copiedLink ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+                <span>{copiedLink ? 'Copied!' : 'Copy Customer Link'}</span>
               </button>
               <a
-                href={voiceAppUrl}
+                href={testVoiceAppUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="cc-hero-btn-ghost"
                 style={{ padding: '7px 12px' }}
               >
                 <ExternalLink size={14} />
-                <span>Open</span>
+                <span>Test My Voice Agent</span>
               </a>
             </div>
           </div>
@@ -261,11 +312,18 @@ export default function Dashboard({
         <div className="cc-hero-actions">
           <button type="button" className="cc-hero-btn-light" onClick={onNavigateToWorkspace}>
             <Sparkles size={15} />
-            <span>{health.isNativeLiveActive ? 'Configure Native Agent' : 'Native Voice Builder'}</span>
+            <span>Voice &amp; Agent Setup</span>
           </button>
-          <button type="button" className="cc-hero-btn-ghost" onClick={onNavigateToAgents}>
-            <Bot size={15} />
-            <span>{health.isExternalActive ? 'Manage Chatbots' : 'External Chatbots'}</span>
+          <button
+            type="button"
+            className="cc-hero-btn-ghost"
+            onClick={handleToggleAgentPaused}
+            disabled={togglingPause || !overview?.workspace}
+          >
+            {agentPaused ? <PlayCircle size={15} /> : <PauseCircle size={15} />}
+            <span>
+              {togglingPause ? 'Updating...' : agentPaused ? 'Resume Live Calls' : 'Pause Voice Agent'}
+            </span>
           </button>
           {health.isExternalActive && (
             <button
@@ -328,7 +386,7 @@ export default function Dashboard({
                   <div className="cc-check-title">Topic Routing Rules</div>
                   <div className="cc-check-desc">
                     {activeRulesCount > 0
-                      ? `${activeRulesCount} active rule${activeRulesCount === 1 ? '' : 's'} routing customer questions`
+                      ? `${activeRulesCount} of ${rulesCount} rule${rulesCount === 1 ? '' : 's'} routing customer questions`
                       : 'Optional: send billing, support, or sales to specific bots'}
                   </div>
                 </div>
@@ -342,9 +400,9 @@ export default function Dashboard({
                   <Sliders size={16} />
                 </div>
                 <div>
-                  <div className="cc-check-title">Voice, Branding &amp; Greetings</div>
+                  <div className="cc-check-title">Knowledge, FAQs &amp; Voice Style</div>
                   <div className="cc-check-desc">
-                    Fallback set to {fallbackLabel} · English, Sinhala &amp; Tamil greetings
+                    {usage?.faq_count ?? overview?.workspace?.faq_items?.length ?? 0} quick-answer FAQ{(usage?.faq_count ?? 0) === 1 ? '' : 's'} · Fallback: {fallbackLabel}
                   </div>
                 </div>
               </div>
@@ -357,16 +415,32 @@ export default function Dashboard({
                   <MessageSquare size={16} />
                 </div>
                 <div>
-                  <div className="cc-check-title">Recent Conversations</div>
+                  <div className="cc-check-title">Call Logs &amp; Transcripts</div>
                   <div className="cc-check-desc">
-                    {sessions24h > 0
-                      ? `${sessions24h} customer session${sessions24h === 1 ? '' : 's'} in the last 24 hours`
+                    {totalSessions > 0
+                      ? `${totalSessions} recorded conversation${totalSessions === 1 ? '' : 's'} (${totalMinutes.toFixed(1)} total mins)`
                       : 'Review call transcripts, AI summaries, and recordings'}
                   </div>
                 </div>
               </div>
               <ArrowRight size={15} className="cc-muted" />
             </button>
+
+            <div className="cc-check-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, marginTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 600 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <PhoneCall size={14} style={{ color: 'var(--primary)' }} />
+                  Live Call Capacity Usage
+                </span>
+                <span className="cc-tabular">{activeCallsNow} / {callQuota} lines busy</span>
+              </div>
+              <div className="cc-meter-track" aria-hidden="true">
+                <div
+                  className={`cc-meter-fill ${activeCallsNow >= callQuota ? 'danger' : activeCallsNow >= callQuota * 0.8 ? 'warn' : 'good'}`}
+                  style={{ width: `${Math.min(100, Math.round((activeCallsNow / Math.max(1, callQuota)) * 100))}%` }}
+                />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -375,9 +449,9 @@ export default function Dashboard({
             <div>
               <h2 className="cc-card-title">
                 <Star size={17} style={{ color: '#f59e0b' }} />
-                Customer Satisfaction
+                Recent Activity &amp; Satisfaction
               </h2>
-              <p className="cc-card-sub">Ratings from {effectiveBrand} voice calls and chats (30 days)</p>
+              <p className="cc-card-sub">Ratings and latest customer calls for {effectiveBrand}</p>
             </div>
             {ratings && ratings.count > 0 && (
               <span className="cc-badge cc-badge-amber">{ratings.average?.toFixed(1)} ★ Average</span>
@@ -417,21 +491,62 @@ export default function Dashboard({
               </div>
             </div>
 
-            <div className="cc-csat-bars">
-              {[5, 4, 3, 2, 1].map((star) => {
-                const count = Number(ratings?.distribution?.[String(star)] || 0);
-                const pct = totalDistCount > 0 ? Math.round((count / totalDistCount) * 100) : 0;
-                return (
-                  <div key={star} className="cc-csat-row">
-                    <span style={{ fontWeight: 600 }}>{star} ★</span>
-                    <div className="cc-csat-track" aria-label={`${star} star ratings: ${pct}%`}>
-                      <div className="cc-csat-fill" style={{ width: `${pct}%` }} />
+            {recentSessions.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong style={{ fontSize: '0.84rem' }}>Latest Customer Calls</strong>
+                  <button
+                    type="button"
+                    className="cc-btn cc-btn-secondary cc-btn-sm"
+                    onClick={onNavigateToConversations}
+                  >
+                    <span>View All Logs</span>
+                  </button>
+                </div>
+                {recentSessions.slice(0, 4).map((sess) => (
+                  <div key={sess.id} className="cc-check-item" style={{ justifyContent: 'space-between', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Clock size={14} style={{ color: 'var(--color-text-secondary)' }} />
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                          {sess.channel} · {sess.language.toUpperCase()}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--color-text-secondary)' }}>
+                          {sess.duration_seconds !== null ? `${sess.duration_seconds}s` : 'In progress'}
+                        </div>
+                      </div>
                     </div>
-                    <span style={{ textAlign: 'right', color: 'var(--color-text-secondary)' }}>{count}</span>
+                    <span
+                      className={`cc-badge ${
+                        sess.status === 'Failed'
+                          ? 'cc-badge-red'
+                          : sess.status === 'Connected'
+                          ? 'cc-badge-blue'
+                          : 'cc-badge-green'
+                      }`}
+                    >
+                      {sess.status}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="cc-csat-bars">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count = Number(ratings?.distribution?.[String(star)] || 0);
+                  const pct = totalDistCount > 0 ? Math.round((count / totalDistCount) * 100) : 0;
+                  return (
+                    <div key={star} className="cc-csat-row">
+                      <span style={{ fontWeight: 600 }}>{star} ★</span>
+                      <div className="cc-csat-track" aria-label={`${star} star ratings: ${pct}%`}>
+                        <div className="cc-csat-fill" style={{ width: `${pct}%` }} />
+                      </div>
+                      <span style={{ textAlign: 'right', color: 'var(--color-text-secondary)' }}>{count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
       </div>
