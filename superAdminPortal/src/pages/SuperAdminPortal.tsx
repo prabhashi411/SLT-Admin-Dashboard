@@ -522,14 +522,14 @@ export default function SuperAdminPortal({
             <div className="stat-card">
               <div className="stat-card-label">
                 <CheckCircle2 size={15} />
-                <span>Connected Chatbots</span>
+                <span>Platform Call Usage</span>
               </div>
-              <div className="stat-card-value">
-                {overview ? `${overview.live_bots} live` : '—'}
+              <div className="stat-card-value" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {overview ? `${(overview.total_minutes_all_tenants ?? 0).toFixed(1)} min` : '—'}
               </div>
               <div className="stat-card-sub">
                 {overview
-                  ? `${overview.total_bots} total bots · ${overview.total_rules} topic rules`
+                  ? `${overview.total_sessions ?? 0} total calls · ${overview.sessions_24h} in last 24h`
                   : 'Across all companies'}
               </div>
             </div>
@@ -537,25 +537,32 @@ export default function SuperAdminPortal({
             <div className="stat-card">
               <div className="stat-card-label">
                 <Cloud size={15} />
-                <span>Cloud Voice Share</span>
+                <span>Live Calls &amp; Capacity</span>
               </div>
-              <div className="stat-card-value">
-                {poolMetrics ? `${Math.round(poolMetrics.cloud_offload_percent)}%` : '100%'}
+              <div className="stat-card-value" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {poolMetrics
+                  ? `${Object.values(poolMetrics.active_by_tenant || {}).reduce((a, b) => a + Number(b || 0), 0)} live`
+                  : '0 live'}
               </div>
               <div className="stat-card-sub">
-                {activeStt} listening · {activeTts} speaking right now
+                {Math.round(poolMetrics?.cloud_offload_percent ?? 100)}% cloud offload ·{' '}
+                {(overview?.quota_rejections ?? 0) > 0
+                  ? `${overview?.quota_rejections} quota limit hits`
+                  : `${activeStt} listening / ${activeTts} speaking`}
               </div>
             </div>
 
             <div className="stat-card">
               <div className="stat-card-label">
                 <Cpu size={15} />
-                <span>Server Safety Cap</span>
+                <span>Safety &amp; Connected Bots</span>
               </div>
-              <div className="stat-card-value">
-                {providers ? `Max ${providers.limits.max_local_cpu_stt} local` : 'Max 2 local'}
+              <div className="stat-card-value" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                {overview ? `${overview.live_bots} / ${overview.total_bots} bots` : '—'}
               </div>
-              <div className="stat-card-sub">Peak simultaneous calls: {peakCalls}</div>
+              <div className="stat-card-sub">
+                Local CPU cap: {providers?.limits.max_local_cpu_stt ?? 2} · Peak calls: {peakCalls}
+              </div>
             </div>
           </div>
 
@@ -764,9 +771,9 @@ export default function SuperAdminPortal({
                 <thead>
                   <tr>
                     <th scope="col">Company</th>
-                    <th scope="col">Plan &amp; Call Limit</th>
-                    <th scope="col">Chatbots &amp; Traffic</th>
-                    <th scope="col">Voice Engine</th>
+                    <th scope="col">Plan &amp; Quota Load</th>
+                    <th scope="col">Usage &amp; Connected Bots</th>
+                    <th scope="col">Live Voice Permission</th>
                     <th scope="col">Status</th>
                     <th scope="col" style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
@@ -775,6 +782,8 @@ export default function SuperAdminPortal({
                   {filteredTenants.map((tenant) => {
                     const voiceUrl = getCompanyVoiceAppUrl(tenant.slug, tenant.id);
                     const activeStreams = poolMetrics?.active_by_tenant?.[String(tenant.id)] ?? 0;
+                    const quotaPct = Math.min(100, Math.round((activeStreams / Math.max(1, tenant.max_concurrent_sessions)) * 100));
+                    const rejections = poolMetrics?.quota_rejections_by_tenant?.[String(tenant.id)] ?? 0;
                     const totalBots = tenant.agents_count + tenant.portal_agents_count;
                     return (
                       <tr key={tenant.id}>
@@ -797,21 +806,39 @@ export default function SuperAdminPortal({
                         </th>
 
                         <td>
-                          <div className="cc-cell-stack">
-                            <strong>{tenant.plan}</strong>
-                            <span className="cc-cell-meta">
-                              {activeStreams} / {tenant.max_concurrent_sessions} live calls
-                            </span>
+                          <div className="cc-cell-stack" style={{ minWidth: 155 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className={`cc-badge ${tenant.plan === 'Enterprise' ? 'cc-badge-blue' : tenant.plan === 'Growth' ? 'cc-badge-green' : 'cc-badge-neutral'}`}>
+                                {tenant.plan}
+                              </span>
+                              <span className="cc-cell-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                {activeStreams} / {tenant.max_concurrent_sessions} live
+                              </span>
+                            </div>
+                            <div className="cc-meter-track" aria-hidden="true" style={{ maxWidth: 145 }}>
+                              <div
+                                className="cc-meter-fill"
+                                style={{
+                                  width: `${quotaPct}%`,
+                                  background: quotaPct >= 90 ? '#ef4444' : quotaPct >= 70 ? '#f59e0b' : 'var(--primary)',
+                                }}
+                              />
+                            </div>
+                            {rejections > 0 && (
+                              <span style={{ fontSize: '0.71rem', color: '#dc2626', fontWeight: 600 }}>
+                                {rejections} call{rejections === 1 ? '' : 's'} hit limit (upgrade fit)
+                              </span>
+                            )}
                           </div>
                         </td>
 
                         <td>
                           <div className="cc-cell-stack">
-                            <span>
-                              {totalBots} chatbot{totalBots === 1 ? '' : 's'} ({tenant.live_agents_count} live)
+                            <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
+                              {(tenant.total_sessions ?? tenant.sessions_24h).toLocaleString()} calls · {(tenant.total_minutes ?? 0).toFixed(1)} min
                             </span>
                             <span className="cc-cell-meta">
-                              {tenant.rules_count} rules · {tenant.sessions_24h} calls today
+                              {tenant.sessions_24h} today · {totalBots} bot{totalBots === 1 ? '' : 's'} ({tenant.live_agents_count} live)
                             </span>
                           </div>
                         </td>
@@ -843,7 +870,13 @@ export default function SuperAdminPortal({
                                 style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
                               />
                               <span>
-                                {tenant.allow_native_live_voice ? 'Native Live Voice' : 'STT/TTS Only'}
+                                {!tenant.allow_native_live_voice
+                                  ? 'Locked (STT/TTS Only)'
+                                  : tenant.agent_paused
+                                  ? 'Allowed (Company Paused)'
+                                  : tenant.native_voice_enabled
+                                  ? 'Direct Live Enabled'
+                                  : 'Allowed (Company Standby)'}
                               </span>
                             </label>
                           </div>

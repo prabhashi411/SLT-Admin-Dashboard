@@ -24,6 +24,10 @@ export interface TenantSummary {
   rules_count: number;
   admins_count: number;
   sessions_24h: number;
+  total_sessions?: number;
+  total_minutes?: number;
+  agent_paused?: boolean;
+  native_voice_enabled?: boolean;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -100,6 +104,9 @@ export interface SuperAdminOverview {
   live_bots: number;
   total_rules: number;
   sessions_24h: number;
+  total_sessions?: number;
+  total_minutes_all_tenants?: number;
+  quota_rejections?: number;
   speech_pool: GlobalProvidersStatus;
   tenants: TenantSummary[];
 }
