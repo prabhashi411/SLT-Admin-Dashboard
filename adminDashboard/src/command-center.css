@@ -1415,3 +1415,125 @@ input[type="checkbox"][switch]:focus-visible {
   outline: 3px solid var(--primary, #0f52ba);
   outline-offset: 3px;
 }
+
+.stat-card-value,
+.cc-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Launch Readiness & Business Workspace Cards */
+.cc-readiness-card {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 20px 24px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+
+.cc-readiness-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.cc-readiness-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cc-readiness-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border-light);
+  background: var(--surface-subtle);
+  font-size: 0.8rem;
+}
+
+.cc-readiness-step.done {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.06);
+}
+
+.cc-readiness-step.warn {
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.cc-voice-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.cc-voice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-card);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cc-voice-card.selected {
+  border: 2px solid var(--primary);
+  background: var(--color-accent-primary-light, rgba(14, 165, 233, 0.06));
+}
+
+.cc-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cc-faq-row {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cc-template-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-meter-fill.good {
+  background: #10b981;
+}
+
+.cc-meter-fill.warn {
+  background: #f59e0b;
+}
+
+.cc-meter-fill.danger {
+  background: #ef4444;
+}
+
+@media (max-width: 960px) {
+  .cc-readiness-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .cc-readiness-steps {
+    grid-template-columns: 1fr;
+  }
+}

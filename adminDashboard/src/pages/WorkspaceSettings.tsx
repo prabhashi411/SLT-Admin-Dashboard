@@ -20,10 +20,16 @@ import {
   Search,
   Trash2,
   Database,
+  Plus,
+  PauseCircle,
+  PlayCircle,
+  Square,
+  HelpCircle,
+  Clock,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { getCompanyVoiceAppUrl } from '../data/liveHealth';
-import type { KnowledgeImportJob, WorkspaceConfig } from '../types/api';
+import type { FaqItem, KnowledgeImportJob, WorkspaceConfig } from '../types/api';
 
 interface WorkspaceSettingsProps {
   companyName: string;
@@ -43,16 +49,95 @@ const ROLE_PROMPT_MAX = 2000;
 const KNOWLEDGE_MAX = 12000;
 const GUARDRAILS_MAX = 1500;
 
-const NATIVE_VOICE_CHOICES: Array<{ id: string; label: string }> = [
-  { id: 'auto', label: 'Automatic (Match Default Voice Style & Language)' },
-  { id: 'Kore', label: 'Kore — Clear, warm female voice' },
-  { id: 'Aoede', label: 'Aoede — Expressive, friendly female voice' },
-  { id: 'Leda', label: 'Leda — Soft, poised female voice' },
-  { id: 'Zephyr', label: 'Zephyr — Bright, energetic female voice' },
-  { id: 'Puck', label: 'Puck — Friendly, natural male voice' },
-  { id: 'Charon', label: 'Charon — Calm, authoritative male voice' },
-  { id: 'Fenrir', label: 'Fenrir — Warm, deep male voice' },
-  { id: 'Orus', label: 'Orus — Crisp, professional male voice' },
+const NATIVE_VOICE_CHOICES: Array<{
+  id: string;
+  label: string;
+  tone: string;
+  bestFor: string;
+  style: 'female_natural' | 'male';
+}> = [
+  { id: 'auto', label: 'Automatic Voice', tone: 'Adaptive Match', bestFor: 'Automatically matches language & style', style: 'female_natural' },
+  { id: 'Kore', label: 'Kore', tone: 'Warm & Professional', bestFor: 'Customer support, healthcare & hospitality', style: 'female_natural' },
+  { id: 'Aoede', label: 'Aoede', tone: 'Friendly & Expressive', bestFor: 'Retail, concierge & welcoming greetings', style: 'female_natural' },
+  { id: 'Leda', label: 'Leda', tone: 'Soft & Poised', bestFor: 'Calm, attentive troubleshooting & care', style: 'female_natural' },
+  { id: 'Zephyr', label: 'Zephyr', tone: 'Bright & Upbeat', bestFor: 'Bookings, events & product recommendations', style: 'female_natural' },
+  { id: 'Puck', label: 'Puck', tone: 'Friendly & Conversational', bestFor: 'Approachable everyday service questions', style: 'male' },
+  { id: 'Charon', label: 'Charon', tone: 'Calm & Reassuring', bestFor: 'Banking, finance & step-by-step guidance', style: 'male' },
+  { id: 'Fenrir', label: 'Fenrir', tone: 'Warm & Steady', bestFor: 'Orders, logistics & enterprise accounts', style: 'male' },
+  { id: 'Orus', label: 'Orus', tone: 'Crisp & Executive', bestFor: 'Quick policy answers & corporate desks', style: 'male' },
+];
+
+interface IndustryTemplate {
+  id: string;
+  title: string;
+  subtitle: string;
+  build: (brand: string) => {
+    native_role_prompt: string;
+    native_guardrails: string;
+    greeting_en: string;
+    faq_items: FaqItem[];
+  };
+}
+
+const INDUSTRY_TEMPLATES: IndustryTemplate[] = [
+  {
+    id: 'support',
+    title: 'Customer Support Desk',
+    subtitle: 'Hours, order/service help & escalation',
+    build: (brand) => ({
+      native_role_prompt: `You are a warm, patient customer support specialist for ${brand}. Answer clearly in 1 to 3 concise sentences, confirm what the caller needs, and guide them politely.`,
+      native_guardrails: `Never invent prices, warranty terms, or account balances. Never ask callers for passwords or card PINs. If a billing dispute or urgent technical issue cannot be resolved from our FAQs, share our official support phone or email.`,
+      greeting_en: `Welcome to ${brand} Support, {name}! I can help with questions, service updates, and general inquiries. How can I assist you today?`,
+      faq_items: [
+        { question: 'What are your customer support hours?', answer: 'Our support desk is open Monday to Saturday from 8:30 AM to 6:00 PM.' },
+        { question: 'How can I speak with a human representative?', answer: 'Please call our official support phone number or email our care team for specialized account assistance.' },
+        { question: 'What languages do you support?', answer: 'We can assist you in English, Sinhala, or Tamil.' },
+      ],
+    }),
+  },
+  {
+    id: 'bookings',
+    title: 'Bookings & Appointments',
+    subtitle: 'Scheduling, locations & prep rules',
+    build: (brand) => ({
+      native_role_prompt: `You are the friendly booking and reservations coordinator for ${brand}. Help callers understand available services, preparation requirements, locations, and cancellation rules.`,
+      native_guardrails: `Do not confirm guaranteed slot times unless listed in our knowledge notes. Direct final booking changes or group reservations to our booking desk phone or email.`,
+      greeting_en: `Hello {name}, welcome to ${brand}! I can help with service hours, locations, and booking questions. What would you like to plan today?`,
+      faq_items: [
+        { question: 'How do I book or reschedule an appointment?', answer: 'You can schedule or reschedule up to 24 hours before your visit through our website or by contacting our booking desk.' },
+        { question: 'Is there a cancellation fee?', answer: 'Cancellations made at least 24 hours in advance are free of charge.' },
+        { question: 'What should I bring to my appointment?', answer: 'Please bring your booking reference and a valid photo ID when you arrive.' },
+      ],
+    }),
+  },
+  {
+    id: 'sales',
+    title: 'Sales & Product Advisor',
+    subtitle: 'Plans, pricing & product comparisons',
+    build: (brand) => ({
+      native_role_prompt: `You are an enthusiastic, helpful product advisor for ${brand}. Explain plans, key benefits, and pricing clearly without sounding pushy.`,
+      native_guardrails: `Never promise unapproved custom discounts or contractual terms not written in our product FAQs. Route enterprise or bulk quote requests to our sales email.`,
+      greeting_en: `Hi {name}, thanks for contacting ${brand}! I would love to help you find the right product or plan. What are you looking for today?`,
+      faq_items: [
+        { question: 'Which plans or packages do you offer?', answer: 'We offer Starter, Business, and Enterprise packages tailored to team size and monthly usage.' },
+        { question: 'Do you offer a free trial or demo?', answer: 'Yes, new business customers can request a guided product walkthrough with our team before subscribing.' },
+      ],
+    }),
+  },
+  {
+    id: 'finance',
+    title: 'Banking & Financial Desk',
+    subtitle: 'Secure general FAQs & escalation',
+    build: (brand) => ({
+      native_role_prompt: `You are a calm, trustworthy virtual desk representative for ${brand}. Provide accurate general guidance on branch services, cards, and digital onboarding.`,
+      native_guardrails: `Strictly never ask for PINs, CVV codes, OTPs, or full card numbers. Never guess interest rates or account balances; direct account-specific requests to our verified hotline.`,
+      greeting_en: `Welcome to ${brand}, {name}. I can answer general questions about our branches, digital services, and applications. How may I help you?`,
+      faq_items: [
+        { question: 'What do I need to open a new account?', answer: 'You will need your valid National Identity Card or passport along with proof of current address.' },
+        { question: 'How do I report a lost card immediately?', answer: 'Please call our 24/7 security hotline listed in our support contact details right away to freeze your card.' },
+      ],
+    }),
+  },
 ];
 
 export default function WorkspaceSettings({
@@ -75,6 +160,9 @@ export default function WorkspaceSettings({
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedEmbed, setCopiedEmbed] = useState(false);
+  const [togglingPause, setTogglingPause] = useState(false);
+  const [previewingVoice, setPreviewingVoice] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Website Knowledge Importer state
   const [importUrl, setImportUrl] = useState('');
@@ -91,6 +179,7 @@ export default function WorkspaceSettings({
   const importUrlInputRef = useRef<HTMLInputElement | null>(null);
 
   const voiceAppUrl = getCompanyVoiceAppUrl(companySlug, companyId);
+  const testVoiceAppUrl = `${voiceAppUrl}${voiceAppUrl.includes('?') ? '&' : '?'}autostart=1`;
   const embedSnippet = `<iframe src="${voiceAppUrl}" allow="microphone; autoplay" width="420" height="680" style="border:0;border-radius:16px;" title="${form?.brand_name || companyName} Voice Assistant"></iframe>`;
 
   const loadConfig = async () => {
@@ -107,6 +196,9 @@ export default function WorkspaceSettings({
         native_guardrails: cfg.native_guardrails || '',
         support_phone: cfg.support_phone || '',
         support_email: cfg.support_email || '',
+        faq_items: Array.isArray(cfg.faq_items) ? cfg.faq_items : [],
+        agent_paused: Boolean(cfg.agent_paused),
+        max_session_duration_seconds: Number(cfg.max_session_duration_seconds || 900),
       });
     } catch {
       setError('Could not load voice and branding settings.');
@@ -299,6 +391,125 @@ export default function WorkspaceSettings({
     }
   };
 
+  const handleToggleAgentPaused = async () => {
+    if (!form) return;
+    const nextPaused = !form.agent_paused;
+    setTogglingPause(true);
+    setError(null);
+    try {
+      const saved = await api.saveWorkspaceConfig({ agent_paused: nextPaused });
+      setForm(saved);
+      onSaved?.(saved);
+      onToast?.(
+        nextPaused
+          ? `${saved.brand_name} voice assistant is paused. New visitors will see your paused message.`
+          : `${saved.brand_name} voice assistant is live and taking calls!`
+      );
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      setError(msg || 'Could not update live status.');
+    } finally {
+      setTogglingPause(false);
+    }
+  };
+
+  const stopPreview = () => {
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+      previewAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPreviewingVoice(null);
+  };
+
+  const handlePreviewVoice = async (voiceId: string, style: 'female_natural' | 'male') => {
+    if (previewingVoice === voiceId) {
+      stopPreview();
+      return;
+    }
+    stopPreview();
+    setPreviewingVoice(voiceId);
+    const sampleText = `Hello! I am ${form?.assistant_name || 'your AI assistant'} for ${form?.brand_name || companyName}. How can I help you today?`;
+    try {
+      const res = await api.previewVoice({
+        voice_name: voiceId,
+        voice_style: style,
+        language: form?.default_language || 'en',
+        sample_text: sampleText,
+      });
+      if (res.audioBlobUrl) {
+        const audio = new Audio(res.audioBlobUrl);
+        previewAudioRef.current = audio;
+        audio.onended = () => {
+          URL.revokeObjectURL(res.audioBlobUrl!);
+          setPreviewingVoice(null);
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(res.audioBlobUrl!);
+          setPreviewingVoice(null);
+        };
+        await audio.play();
+        return;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        const utter = new SpeechSynthesisUtterance(res.sampleText || sampleText);
+        const voices = window.speechSynthesis.getVoices();
+        const preferFemale = style !== 'male';
+        const picked = voices.find((v) =>
+          v.lang.startsWith('en') && (preferFemale ? /female|samantha|karen|zira|aria/i : /male|daniel|alex|david|guy/i).test(v.name)
+        );
+        if (picked) utter.voice = picked;
+        utter.onend = () => setPreviewingVoice(null);
+        utter.onerror = () => setPreviewingVoice(null);
+        window.speechSynthesis.speak(utter);
+        return;
+      }
+      setPreviewingVoice(null);
+      onToast?.('Audio preview generated.');
+    } catch {
+      setPreviewingVoice(null);
+      onToast?.('Could not play voice preview right now.');
+    }
+  };
+
+  const applyIndustryTemplate = (tpl: IndustryTemplate) => {
+    if (!form) return;
+    const built = tpl.build(form.brand_name || companyName);
+    setForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            native_role_prompt: built.native_role_prompt,
+            native_guardrails: built.native_guardrails,
+            greeting_en: built.greeting_en,
+            faq_items: built.faq_items,
+          }
+        : prev
+    );
+    onToast?.(`Applied "${tpl.title}" starter template. Review details and click Save Changes.`);
+  };
+
+  const addFaqItem = () => {
+    if (!form) return;
+    if ((form.faq_items || []).length >= 50) return;
+    updateField('faq_items', [...(form.faq_items || []), { question: '', answer: '' }]);
+  };
+
+  const updateFaqItem = (index: number, field: 'question' | 'answer', value: string) => {
+    if (!form) return;
+    const next = [...(form.faq_items || [])];
+    next[index] = { ...next[index], [field]: value };
+    updateField('faq_items', next);
+  };
+
+  const removeFaqItem = (index: number) => {
+    if (!form) return;
+    const next = (form.faq_items || []).filter((_, i) => i !== index);
+    updateField('faq_items', next);
+  };
+
   const handleCopy = async (text: string, kind: 'link' | 'embed') => {
     try {
       await navigator.clipboard.writeText(text);
@@ -335,26 +546,35 @@ export default function WorkspaceSettings({
   };
 
   const nativeAllowed = Boolean(form?.allow_native_live_voice ?? isPrimaryTenant);
-  const nativeLiveRunning = nativeAllowed && Boolean(form?.native_voice_enabled) && !isExternalActive;
+  const nativeLiveRunning = nativeAllowed && Boolean(form?.native_voice_enabled) && !isExternalActive && !form?.agent_paused;
   const selectedAgentMode: 'native' | 'external' = isExternalActive ? 'external' : 'native';
+
+  const identityReady = Boolean((form?.brand_name || '').trim() && (form?.assistant_name || '').trim() && (form?.greeting_en || '').trim());
+  const faqList = form?.faq_items || [];
+  const faqChars = faqList.reduce((acc, item) => acc + (item.question || '').length + (item.answer || '').length, 0);
+  const combinedKnowledgeChars = (form?.knowledge_context || '').length + faqChars;
+  const knowledgeReady = combinedKnowledgeChars > 30 || indexedChunks > 0;
+  const voiceReady = Boolean(form?.default_voice_style);
+  const isLiveNow = !form?.agent_paused && (nativeLiveRunning || isExternalActive);
+  const readinessScore = [identityReady, knowledgeReady, voiceReady, nativeAllowed || isExternalActive, isLiveNow].filter(Boolean).length;
 
   return (
     <div className="cc-page">
       <div className="cc-page-header">
         <div>
-          <h1 className="cc-page-title">Voice &amp; Branding</h1>
+          <h1 className="cc-page-title">Voice &amp; Agent Setup</h1>
           <p className="cc-page-sub">
-            Build {companyName}’s Native Speech-to-Speech Voice Agent, or customize branding, 3D avatar, and fallback replies.
+            Configure {companyName}’s AI voice agent, business FAQs, speaking voice, 3D avatar, and branding.
           </p>
         </div>
         <div className="cc-header-actions">
-          <button type="button" className="cc-btn cc-btn-secondary" onClick={loadConfig} disabled={loading}>
-            <RefreshCw size={15} className={loading ? 'spin' : ''} />
-            <span>Refresh</span>
+          <button type="button" className="cc-btn cc-btn-secondary" onClick={() => handleCopy(voiceAppUrl, 'link')}>
+            {copiedLink ? <Check size={15} /> : <Copy size={15} />}
+            <span>{copiedLink ? 'Copied!' : 'Copy Customer Link'}</span>
           </button>
-          <a href={voiceAppUrl} target="_blank" rel="noreferrer" className="cc-btn cc-btn-secondary">
+          <a href={testVoiceAppUrl} target="_blank" rel="noreferrer" className="cc-btn cc-btn-secondary">
             <Play size={15} />
-            <span>Test Voice Agent</span>
+            <span>Test My Voice Agent</span>
           </a>
           <button
             type="submit"
@@ -367,6 +587,97 @@ export default function WorkspaceSettings({
           </button>
         </div>
       </div>
+
+      {/* Launch Readiness & Quick Pause Summary Card */}
+      {!loading && form && (
+        <section className="cc-readiness-card" aria-label="Agent readiness and live status">
+          <div className="cc-readiness-top">
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <h2 className="cc-card-title" style={{ margin: 0 }}>
+                  Agent Readiness &amp; Live Status
+                </h2>
+                <span className={`cc-badge ${readinessScore >= 5 ? 'cc-badge-green' : 'cc-badge-amber'}`}>
+                  {readinessScore} / 5 Ready
+                </span>
+                {form.agent_paused ? (
+                  <span className="cc-badge cc-badge-red">Paused by You</span>
+                ) : nativeLiveRunning ? (
+                  <span className="cc-badge cc-badge-green">Live &amp; Taking Calls</span>
+                ) : isExternalActive ? (
+                  <span className="cc-badge cc-badge-blue">External Chatbot Live</span>
+                ) : (
+                  <span className="cc-badge cc-badge-amber">Setup Incomplete</span>
+                )}
+              </div>
+              <p className="cc-card-sub" style={{ marginTop: 4 }}>
+                {form.agent_paused
+                  ? 'Inbound calls are paused without affecting your settings. Click Resume when ready to go live.'
+                  : !nativeAllowed && !isExternalActive
+                  ? 'Waiting for platform approval of Direct AI Live Voice, or connect an external chatbot instead.'
+                  : 'Everything is isolated to your company. You can save draft changes anytime or pause/resume instantly.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`cc-btn ${form.agent_paused ? 'cc-btn-success' : 'cc-btn-secondary'}`}
+              onClick={handleToggleAgentPaused}
+              disabled={togglingPause}
+            >
+              {form.agent_paused ? <PlayCircle size={15} /> : <PauseCircle size={15} />}
+              <span>
+                {togglingPause ? 'Updating...' : form.agent_paused ? 'Resume Live Calls' : 'Pause Voice Agent'}
+              </span>
+            </button>
+          </div>
+
+          <div className="cc-readiness-steps">
+            <div className={`cc-readiness-step ${identityReady ? 'done' : 'warn'}`}>
+              <CheckCircle2 size={15} style={{ color: identityReady ? '#059669' : '#d97706', flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>1. Identity</strong>
+                <div className="cc-muted">{identityReady ? form.assistant_name : 'Add greeting & name'}</div>
+              </div>
+            </div>
+            <div className={`cc-readiness-step ${knowledgeReady ? 'done' : 'warn'}`}>
+              <CheckCircle2 size={15} style={{ color: knowledgeReady ? '#059669' : '#d97706', flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>2. Knowledge</strong>
+                <div className="cc-muted">
+                  {knowledgeReady ? `${faqList.length} FAQs + notes` : 'Add FAQs or scan site'}
+                </div>
+              </div>
+            </div>
+            <div className={`cc-readiness-step ${voiceReady ? 'done' : ''}`}>
+              <CheckCircle2 size={15} style={{ color: '#059669', flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>3. Voice &amp; Avatar</strong>
+                <div className="cc-muted">
+                  {form.native_voice_name === 'auto' ? form.default_voice_style.replace('_', ' ') : form.native_voice_name}
+                </div>
+              </div>
+            </div>
+            <div className={`cc-readiness-step ${nativeAllowed || isExternalActive ? 'done' : 'warn'}`}>
+              {nativeAllowed || isExternalActive ? (
+                <CheckCircle2 size={15} style={{ color: '#059669', flexShrink: 0, marginTop: 2 }} />
+              ) : (
+                <Lock size={15} style={{ color: '#d97706', flexShrink: 0, marginTop: 2 }} />
+              )}
+              <div>
+                <strong>4. Approval</strong>
+                <div className="cc-muted">{nativeAllowed ? 'Direct Live Approved' : 'Awaiting approval'}</div>
+              </div>
+            </div>
+            <div className={`cc-readiness-step ${isLiveNow ? 'done' : 'warn'}`}>
+              <CheckCircle2 size={15} style={{ color: isLiveNow ? '#059669' : '#d97706', flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>5. Live Status</strong>
+                <div className="cc-muted">{form.agent_paused ? 'Paused' : isLiveNow ? 'Active now' : 'Standby'}</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {error && (
         <div className="cc-alert cc-alert-error" role="alert">
@@ -405,7 +716,7 @@ export default function WorkspaceSettings({
               onClick={() => setActiveTab('native')}
             >
               <Sparkles size={16} />
-              <span>Native Voice Agent</span>
+              <span>Agent Role &amp; Knowledge</span>
             </button>
 
             <button
@@ -420,7 +731,7 @@ export default function WorkspaceSettings({
               onClick={() => setActiveTab('branding')}
             >
               <Palette size={16} />
-              <span>Branding &amp; Share Link</span>
+              <span>Brand &amp; Customer Link</span>
             </button>
 
             <button
@@ -450,7 +761,7 @@ export default function WorkspaceSettings({
               onClick={() => setActiveTab('greetings')}
             >
               <MessageCircle size={16} />
-              <span>Greetings &amp; Fallback</span>
+              <span>Greetings &amp; Escalation</span>
             </button>
           </div>
 
@@ -470,10 +781,10 @@ export default function WorkspaceSettings({
                   <div>
                     <h2 className="cc-card-title">
                       <Sparkles size={17} style={{ color: 'var(--primary)' }} />
-                      <span>Voice Pipeline Mode</span>
+                      <span>How Your Voice Agent Answers</span>
                     </h2>
                     <p className="cc-card-sub">
-                      Choose between our direct speech-to-speech Native Voice Agent or an external text chatbot on the STT/TTS pipeline
+                      Use our fast Built-in Direct AI Voice, or connect your company’s own existing chatbot webhook
                     </p>
                   </div>
                   <span
@@ -568,10 +879,10 @@ export default function WorkspaceSettings({
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           <strong style={{ fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                             <Bot size={14} />
-                            <span>External Text Chatbot (STT → Bot → TTS)</span>
+                            <span>Connected External Chatbot</span>
                           </strong>
                           <span className="cc-form-hint" style={{ margin: 0 }}>
-                            Connect your own HTTP webhook, Rasa, or OpenAI-compatible chatbot. Active external chatbots automatically route through the shared Cloud STT/TTS pipeline.
+                            Use your own Rasa, OpenAI, or HTTP webhook chatbot. Whenever an external chatbot is active, customer speech is transcribed, sent to your bot, and spoken back automatically.
                           </span>
                         </div>
                       </label>
@@ -680,14 +991,33 @@ export default function WorkspaceSettings({
               <section className="cc-card">
                 <div className="cc-card-header">
                   <div>
-                    <h2 className="cc-card-title">Agent Identity, Role &amp; Voice</h2>
+                    <h2 className="cc-card-title">Agent Role, Speaking Tone &amp; Templates</h2>
                     <p className="cc-card-sub">
-                      Defines who your agent is, how it speaks, and which native live voice model it uses
+                      Name your voice assistant, pick an industry quick-start template, or customize how it speaks
                     </p>
                   </div>
                 </div>
                 <div className="cc-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                  <div className="cc-form-grid-3">
+                  <div>
+                    <span className="form-label" style={{ display: 'block', marginBottom: 8 }}>
+                      Quick-Start Business Templates
+                    </span>
+                    <div className="cc-template-pills">
+                      {INDUSTRY_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          className="cc-btn cc-btn-secondary cc-btn-sm"
+                          onClick={() => applyIndustryTemplate(tpl)}
+                          title={tpl.subtitle}
+                        >
+                          <Sparkles size={13} />
+                          <span>{tpl.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="cc-form-grid">
                     <div className="form-group">
                       <label htmlFor="ws-native-name" className="form-label">
                         Agent Name <span className="required">*</span>
@@ -705,27 +1035,8 @@ export default function WorkspaceSettings({
                     </div>
 
                     <div className="form-group">
-                      <label htmlFor="ws-native-voice" className="form-label">
-                        Native Live Voice
-                      </label>
-                      <select
-                        id="ws-native-voice"
-                        name="native_voice_name"
-                        className="form-select"
-                        value={form.native_voice_name || 'auto'}
-                        onChange={(e) => updateField('native_voice_name', e.target.value)}
-                      >
-                        {NATIVE_VOICE_CHOICES.map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="form-group">
                       <label htmlFor="ws-native-lang" className="form-label">
-                        Default Language
+                        Primary Language
                       </label>
                       <select
                         id="ws-native-lang"
@@ -744,7 +1055,7 @@ export default function WorkspaceSettings({
                   <div className="form-group">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                       <label htmlFor="ws-role-prompt" className="form-label">
-                        Role &amp; Personality Prompt
+                        Agent Role &amp; Speaking Tone
                       </label>
                       <span className="cc-form-hint" style={{ margin: 0 }}>
                         {(form.native_role_prompt || '').length} / {ROLE_PROMPT_MAX}
@@ -759,10 +1070,10 @@ export default function WorkspaceSettings({
                       aria-describedby="ws-role-prompt-hint"
                       value={form.native_role_prompt || ''}
                       onChange={(e) => updateField('native_role_prompt', e.target.value)}
-                      placeholder={`Describe your agent's tone, role, and speaking style (e.g., "You are a warm, knowledgeable customer support specialist for ${form.brand_name}. Help callers check branch hours, account opening steps, and card services clearly and concisely.")`}
+                      placeholder={`Describe your agent's role and tone (e.g., "You are a warm, knowledgeable customer support specialist for ${form.brand_name}. Help callers with branch hours, pricing, and bookings in clear, friendly language.")`}
                     />
                     <span id="ws-role-prompt-hint" className="cc-form-hint">
-                      Isolated exclusively to {form.brand_name}. Never includes any primary-platform instructions or tools.
+                      Used strictly for {form.brand_name} only — zero outside brand references or tools.
                     </span>
                   </div>
                 </div>
@@ -772,9 +1083,9 @@ export default function WorkspaceSettings({
               <section className="cc-card">
                 <div className="cc-card-header">
                   <div>
-                    <h2 className="cc-card-title">Company Knowledge &amp; FAQs</h2>
+                    <h2 className="cc-card-title">Business Knowledge &amp; Quick-Answer FAQs</h2>
                     <p className="cc-card-sub">
-                      Import directly from your public website or edit manually — strictly private to {form.brand_name}
+                      Scan your public website, add structured Q&amp;A pairs, or paste business policies — strictly private to {form.brand_name}
                     </p>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -784,15 +1095,42 @@ export default function WorkspaceSettings({
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
                       >
                         <Database size={12} />
-                        {indexedChunks} search chunks indexed
+                        {indexedChunks} pages ready for instant answers
                       </span>
                     )}
-                    <span className="cc-badge cc-badge-blue">
-                      {(form.knowledge_context || '').length.toLocaleString()} / {KNOWLEDGE_MAX.toLocaleString()} chars
+                    <span
+                      className={`cc-badge ${
+                        combinedKnowledgeChars > KNOWLEDGE_MAX * 0.9
+                          ? 'cc-badge-red'
+                          : combinedKnowledgeChars > KNOWLEDGE_MAX * 0.7
+                          ? 'cc-badge-amber'
+                          : 'cc-badge-blue'
+                      } cc-tabular`}
+                    >
+                      {combinedKnowledgeChars.toLocaleString()} / {KNOWLEDGE_MAX.toLocaleString()} chars ·{' '}
+                      {combinedKnowledgeChars > KNOWLEDGE_MAX * 0.9
+                        ? 'Near Limit'
+                        : combinedKnowledgeChars > KNOWLEDGE_MAX * 0.7
+                        ? 'Good'
+                        : 'Fastest Response'}
                     </span>
                   </div>
                 </div>
                 <div className="cc-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  <div aria-label="Knowledge size meter">
+                    <div className="cc-meter-track" style={{ marginTop: 0 }}>
+                      <div
+                        className={`cc-meter-fill ${
+                          combinedKnowledgeChars > KNOWLEDGE_MAX * 0.9
+                            ? 'danger'
+                            : combinedKnowledgeChars > KNOWLEDGE_MAX * 0.7
+                            ? 'warn'
+                            : 'good'
+                        }`}
+                        style={{ width: `${Math.min(100, Math.round((combinedKnowledgeChars / KNOWLEDGE_MAX) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
                   {/* Website Knowledge Importer Box */}
                   <div
                     style={{
@@ -1199,38 +1537,124 @@ export default function WorkspaceSettings({
                     )}
                   </div>
 
+                  {/* Structured FAQ Builder */}
+                  <div
+                    style={{
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 12,
+                      padding: 16,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                      <div>
+                        <strong style={{ fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                          <HelpCircle size={15} style={{ color: 'var(--primary)' }} />
+                          <span>Quick-Answer FAQs ({faqList.length} / 50)</span>
+                        </strong>
+                        <p className="cc-form-hint" style={{ margin: '2px 0 0' }}>
+                          Add your most common customer questions and official answers so your voice agent responds accurately in seconds.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="cc-btn cc-btn-secondary cc-btn-sm"
+                        onClick={addFaqItem}
+                        disabled={faqList.length >= 50}
+                      >
+                        <Plus size={14} />
+                        <span>Add Question &amp; Answer</span>
+                      </button>
+                    </div>
+
+                    {faqList.length === 0 ? (
+                      <p className="cc-muted" style={{ margin: 0, fontSize: '0.84rem' }}>
+                        No Q&amp;A pairs added yet. Click &ldquo;Add Question &amp; Answer&rdquo; or choose a Quick-Start Template above.
+                      </p>
+                    ) : (
+                      <div className="cc-faq-list">
+                        {faqList.map((faq, idx) => (
+                          <div key={idx} className="cc-faq-row">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                              <strong style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+                                FAQ #{idx + 1}
+                              </strong>
+                              <button
+                                type="button"
+                                className="cc-btn cc-btn-secondary cc-btn-sm"
+                                onClick={() => removeFaqItem(idx)}
+                                aria-label={`Remove FAQ ${idx + 1}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor={`faq-q-${idx}`} className="form-label">
+                                Customer Question
+                              </label>
+                              <input
+                                id={`faq-q-${idx}`}
+                                className="form-input"
+                                maxLength={240}
+                                value={faq.question}
+                                onChange={(e) => updateFaqItem(idx, 'question', e.target.value)}
+                                placeholder="e.g., What are your opening hours on weekends?"
+                              />
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor={`faq-a-${idx}`} className="form-label">
+                                Official Voice Answer
+                              </label>
+                              <textarea
+                                id={`faq-a-${idx}`}
+                                className="form-textarea"
+                                rows={2}
+                                maxLength={600}
+                                value={faq.answer}
+                                onChange={(e) => updateFaqItem(idx, 'answer', e.target.value)}
+                                placeholder="Keep answers concise (1 to 3 sentences) so they sound natural over voice."
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="form-group">
                     <label htmlFor="ws-native-knowledge" className="form-label">
-                      Knowledge Base / FAQ Context (Private to {form.brand_name})
+                      Business Background &amp; Policies (Private to {form.brand_name})
                     </label>
                     <textarea
                       id="ws-native-knowledge"
                       name="knowledge_context"
                       className="form-textarea"
-                      rows={7}
+                      rows={6}
                       maxLength={KNOWLEDGE_MAX}
                       aria-describedby="ws-native-knowledge-hint"
                       value={form.knowledge_context || ''}
                       onChange={(e) => updateField('knowledge_context', e.target.value)}
-                      placeholder="Paste business hours, branch locations, product plans & pricing, return/support policies, and common Q&A pairs here..."
+                      placeholder="Paste general company background, branch addresses, pricing notes, and policies here..."
                     />
                     <span id="ws-native-knowledge-hint" className="cc-form-hint">
-                      Keep entries clear and concise (up to {KNOWLEDGE_MAX.toLocaleString()} characters) for fast voice response latency. Used only for {form.brand_name}.
+                      Combined Background + FAQs must stay under {KNOWLEDGE_MAX.toLocaleString()} characters for fastest response latency.
                     </span>
                   </div>
                 </div>
               </section>
 
-              {/* Guardrails & Support Contact Info */}
+              {/* Boundaries & Human Escalation Contact */}
               <section className="cc-card">
                 <div className="cc-card-header">
                   <div>
                     <h2 className="cc-card-title">
                       <ShieldAlert size={16} />
-                      <span>Guardrails &amp; Support Contacts</span>
+                      <span>Boundaries &amp; Human Escalation Contact</span>
                     </h2>
                     <p className="cc-card-sub">
-                      Out-of-scope boundaries and the official contact details your agent should share when it cannot help
+                      Rules your agent must follow and your official phone/email to share when a caller needs a human specialist
                     </p>
                   </div>
                 </div>
@@ -1238,7 +1662,7 @@ export default function WorkspaceSettings({
                   <div className="form-group">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                       <label htmlFor="ws-guardrails" className="form-label">
-                        Guardrails &amp; Out-of-Scope Boundaries
+                        Boundaries &amp; Things Not to Say
                       </label>
                       <span className="cc-form-hint" style={{ margin: 0 }}>
                         {(form.native_guardrails || '').length} / {GUARDRAILS_MAX}
@@ -1453,9 +1877,64 @@ export default function WorkspaceSettings({
               <section className="cc-card">
                 <div className="cc-card-header">
                   <div>
-                    <h2 className="cc-card-title">Voice, Language &amp; 3D Avatar</h2>
+                    <h2 className="cc-card-title">Choose Speaking Voice &amp; Hear Preview</h2>
                     <p className="cc-card-sub">
-                      Default voice experience when a customer opens {form.brand_name}’s assistant
+                      Select your AI agent’s voice personality and click &ldquo;Hear Sample&rdquo; to preview it live
+                    </p>
+                  </div>
+                </div>
+                <div className="cc-card-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  <div className="cc-voice-cards" role="radiogroup" aria-label="Choose AI speaking voice">
+                    {NATIVE_VOICE_CHOICES.map((v) => {
+                      const isSelected = (form.native_voice_name || 'auto') === v.id;
+                      const isPlaying = previewingVoice === v.id;
+                      return (
+                        <div
+                          key={v.id}
+                          className={`cc-voice-card ${isSelected ? 'selected' : ''}`}
+                          onClick={() => updateField('native_voice_name', v.id)}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer' }}>
+                              <input
+                                type="radio"
+                                name="native_voice_name"
+                                value={v.id}
+                                checked={isSelected}
+                                onChange={() => updateField('native_voice_name', v.id)}
+                                style={{ accentColor: 'var(--primary)' }}
+                              />
+                              <span>{v.label}</span>
+                            </label>
+                            <span className="cc-badge cc-badge-blue">{v.tone}</span>
+                          </div>
+                          <p className="cc-form-hint" style={{ margin: 0 }}>{v.bestFor}</p>
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                            <button
+                              type="button"
+                              className="cc-btn cc-btn-secondary cc-btn-sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlePreviewVoice(v.id, v.style);
+                              }}
+                            >
+                              {isPlaying ? <Square size={12} /> : <Volume2 size={12} />}
+                              <span>{isPlaying ? 'Stop' : 'Hear Sample'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              <section className="cc-card">
+                <div className="cc-card-header">
+                  <div>
+                    <h2 className="cc-card-title">Voice, 3D Avatar &amp; Cost Controls</h2>
+                    <p className="cc-card-sub">
+                      Default voice experience and maximum call length protection for {form.brand_name}
                     </p>
                   </div>
                 </div>
@@ -1479,7 +1958,7 @@ export default function WorkspaceSettings({
                     </div>
                     <div className="form-group">
                       <label htmlFor="ws-voice" className="form-label">
-                        Default Voice Style (STT/TTS &amp; Auto)
+                        Fallback Voice Style
                       </label>
                       <select
                         id="ws-voice"
@@ -1495,8 +1974,30 @@ export default function WorkspaceSettings({
                       </select>
                     </div>
                     <div className="form-group">
+                      <label htmlFor="ws-max-duration" className="form-label">
+                        <Clock size={13} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+                        Maximum Call Length
+                      </label>
+                      <select
+                        id="ws-max-duration"
+                        name="max_session_duration_seconds"
+                        className="form-select"
+                        value={Number(form.max_session_duration_seconds || 900)}
+                        onChange={(e) => updateField('max_session_duration_seconds', Number(e.target.value))}
+                      >
+                        <option value={300}>5 minutes (Quick Inquiries)</option>
+                        <option value={600}>10 minutes</option>
+                        <option value={900}>15 minutes (Recommended)</option>
+                        <option value={1800}>30 minutes</option>
+                        <option value={3600}>60 minutes (Extended Support)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="cc-form-grid">
+                    <div className="form-group">
                       <label htmlFor="ws-avatar" className="form-label">
-                        3D Avatar Character
+                        3D Avatar Style
                       </label>
                       <select
                         id="ws-avatar"
@@ -1506,34 +2007,37 @@ export default function WorkspaceSettings({
                         onChange={(e) => updateField('avatar_gender', e.target.value as 'male' | 'female')}
                         disabled={!form.avatar_enabled}
                       >
-                        <option value="male">Male 3D Avatar</option>
                         <option value="female">Female 3D Avatar</option>
+                        <option value="male">Male 3D Avatar</option>
                       </select>
                     </div>
-                  </div>
 
-                  <label
-                    htmlFor="ws-avatar-enabled"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      cursor: 'pointer',
-                      fontSize: '0.88rem',
-                      fontWeight: 600,
-                    }}
-                  >
-                    <input
-                      id="ws-avatar-enabled"
-                      name="avatar_enabled"
-                      type="checkbox"
-                      {...({ switch: '' } as Record<string, string>)}
-                      checked={form.avatar_enabled}
-                      onChange={(e) => updateField('avatar_enabled', e.target.checked)}
-                      style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
-                    />
-                    <span>Show interactive lip-synced 3D avatar during customer voice calls</span>
-                  </label>
+                    <div className="form-group" style={{ justifyContent: 'center' }}>
+                      <label
+                        htmlFor="ws-avatar-enabled"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          cursor: 'pointer',
+                          fontSize: '0.88rem',
+                          fontWeight: 600,
+                          marginTop: 18,
+                        }}
+                      >
+                        <input
+                          id="ws-avatar-enabled"
+                          name="avatar_enabled"
+                          type="checkbox"
+                          {...({ switch: '' } as Record<string, string>)}
+                          checked={form.avatar_enabled}
+                          onChange={(e) => updateField('avatar_enabled', e.target.checked)}
+                          style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
+                        />
+                        <span>Show interactive 3D avatar (or audio orb if off)</span>
+                      </label>
+                    </div>
+                  </div>
                 </div>
               </section>
             </div>
